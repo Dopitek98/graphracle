@@ -200,6 +200,69 @@ async function importGraph(model, graphName = "oracle_graph") {
   }
 }
 
+async function replaceEdges(
+  { schema, type, edges },
+  graphName = "oracle_graph",
+) {
+  if (!pool) {
+    throw new Error("PostgreSQL AGE database has not been initialized");
+  }
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(graphName)) {
+    throw new Error("Graph name must contain only letters, numbers, and underscores");
+  }
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(type)) {
+    throw new Error("Edge type must contain only letters, numbers, and underscores");
+  }
+
+  const client = await pool.connect();
+  try {
+    await configureAgeClient(client);
+    await client.query("BEGIN");
+
+    const graphExists = await client.query(
+      "SELECT 1 FROM ag_catalog.ag_graph WHERE name = $1",
+      [graphName],
+    );
+    if (graphExists.rowCount === 0) {
+      throw new Error(`Graph ${graphName} does not exist; run the first stage import first`);
+    }
+
+    await runCypher(
+      client,
+      graphName,
+      `MATCH ()-[r:${type}]->() WHERE r.sourceSchema = ${cypherLiteral(schema)} AND NOT (r.identity IN [${edges.map((edge) => cypherLiteral(edge.identity)).join(", ")}]) DELETE r`,
+    );
+
+    if (edges.length > 0) {
+      const rows = edges.map((edge) =>
+        cypherMap({
+          identity: edge.identity,
+          source: edge.source,
+          target: edge.target,
+          sourceSchema: edge.sourceSchema,
+          value: edge.value,
+        }),
+      );
+      await runCypher(
+        client,
+        graphName,
+        `UNWIND [${rows.join(", ")}] AS row MATCH (source {identity: row.source}), (target {identity: row.target}) MERGE (source)-[r:${type} {identity: row.identity}]->(target) SET r = row`,
+      );
+    }
+
+    await client.query("COMMIT");
+  } catch (error) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackError) {
+      error.message += ` (rollback failed: ${rollbackError.message})`;
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function closeDatabase() {
   if (pool) {
     const currentPool = pool;
@@ -208,4 +271,10 @@ async function closeDatabase() {
   }
 }
 
-export { initializeDatabase, executeQuery, importGraph, closeDatabase };
+export {
+  initializeDatabase,
+  executeQuery,
+  importGraph,
+  replaceEdges,
+  closeDatabase,
+};
