@@ -1,8 +1,9 @@
 import { executeQuery } from "./config/oracleDatabase.js";
 
 export class QueryExecutor {
-  constructor(sql, queryId, maxRetries = 3) {
+  constructor(sql, queryId, maxRetries = 3, binds = []) {
     this.sql = sql;
+    this.binds = binds;
     this.queryId = queryId;
     this.maxRetries = maxRetries;
     this.status = "pending";
@@ -18,7 +19,7 @@ export class QueryExecutor {
     while (this.attempts < this.maxRetries) {
       this.attempts++;
       try {
-        const result = await executeQuery(this.sql);
+        const result = await executeQuery(this.sql, this.binds);
         this.result = result;
         this.status = "completed";
         return result;

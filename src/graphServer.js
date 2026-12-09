@@ -40,7 +40,7 @@ async function readGraphModel() {
     throw new Error(`AGE graph "${graphName}" does not exist`);
   }
 
-  const [tableRows, columnRows, columnEdgeRows, foreignKeyRows] = await Promise.all([
+  const [tableRows, columnRows, columnEdgeRows, foreignKeyRows, indirectKeyRows] = await Promise.all([
     executeQuery(
       `SELECT props FROM cypher(${sqlStringLiteral(graphName)}, $$MATCH (n:Table) RETURN properties(n)$$) AS (props agtype)`,
     ),
@@ -53,6 +53,9 @@ async function readGraphModel() {
     executeQuery(
       `SELECT props FROM cypher(${sqlStringLiteral(graphName)}, $$MATCH ()-[r:foreign_key]->() RETURN properties(r)$$) AS (props agtype)`,
     ),
+    executeQuery(
+      `SELECT props FROM cypher(${sqlStringLiteral(graphName)}, $$MATCH ()-[r:indirect_key]->() RETURN properties(r)$$) AS (props agtype)`,
+    ),
   ]);
   const tables = tableRows.rows.map(({ props }) => parseAgtype(props));
   const columns = columnRows.rows.map(({ props }) => parseAgtype(props));
@@ -64,6 +67,10 @@ async function readGraphModel() {
     ...foreignKeyRows.rows.map(({ props }) => ({
       ...parseAgtype(props),
       type: "foreign_key",
+    })),
+    ...indirectKeyRows.rows.map(({ props }) => ({
+      ...parseAgtype(props),
+      type: "indirect_key",
     })),
   ];
   const schema = tables[0]?.schema || columns[0]?.schema || "HR";

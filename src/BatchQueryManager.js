@@ -19,8 +19,8 @@ export class BatchQueryManager {
     this.progressInterval = null;
   }
 
-  addQuery(sql, queryId) {
-    this.queries.push(new QueryExecutor(sql, queryId));
+  addQuery(sql, queryId, binds = []) {
+    this.queries.push(new QueryExecutor(sql, queryId, 3, binds));
   }
 
   async executeAll() {

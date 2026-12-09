@@ -288,6 +288,12 @@
         background: var(--violet);
       }
 
+      .filter-mark.indirect {
+        height: 2px;
+        border-radius: 0;
+        background: #e8b66c;
+      }
+
       .filter-count {
         margin-left: auto;
         color: var(--dim);
@@ -1054,6 +1060,12 @@
               <span>Foreign keys</span>
               <span class="filter-count" id="fk-filter-count">0</span>
             </label>
+            <label class="filter-option">
+              <input type="checkbox" data-filter="indirectKeys" checked />
+              <span class="filter-mark indirect"></span>
+              <span>Indirect keys</span>
+              <span class="filter-count" id="indirect-filter-count">0</span>
+            </label>
           </div>
         </section>
 
@@ -1363,6 +1375,18 @@
               },
             },
             {
+              selector: 'edge[type = "indirect_key"]',
+              style: {
+                width: 1.8,
+                "line-color": "#e8b66c",
+                "line-style": "dotted",
+                "target-arrow-color": "#f0c98a",
+                "target-arrow-shape": "triangle",
+                "arrow-scale": 0.9,
+                opacity: 0.9,
+              },
+            },
+            {
               selector: "node:selected",
               style: {
                 "border-width": 3,
@@ -1405,6 +1429,8 @@
         document.querySelector("#column-filter-count").textContent = model.columns.length;
         document.querySelector("#fk-filter-count").textContent =
           model.edges.filter((edge) => edge.type === "foreign_key").length;
+        document.querySelector("#indirect-filter-count").textContent =
+          model.edges.filter((edge) => edge.type === "indirect_key").length / 2;
         document.querySelector("#schema-name").textContent = model.schema;
         document.querySelector("#heading-schema").textContent = model.schema;
         document.querySelector("#page-title").textContent = `${model.schema} Data Graph`;
@@ -1463,7 +1489,7 @@
         const source = edge.source().data();
         const target = edge.target().data();
         setDetails({
-          kind: data.type === "foreign_key" ? "Foreign key" : "Column link",
+          kind: { foreign_key: "Foreign key", indirect_key: "Indirect key" }[data.type] || "Column link",
           name: `${source.table ? `${source.table}.` : ""}${source.name} → ${target.table ? `${target.table}.` : ""}${target.name}`,
           fields: [
             ["Schema", data.schema],
@@ -1502,8 +1528,13 @@
         });
 
         cy.edges().forEach((edge) => {
+          const edgeType = edge.data("type");
           const typeEnabled =
-            edge.data("type") === "column" ? enabled.columnEdges : enabled.foreignKeys;
+            edgeType === "column"
+              ? enabled.columnEdges
+              : edgeType === "indirect_key"
+                ? enabled.indirectKeys
+                : enabled.foreignKeys;
           const endpointsVisible =
             edge.source().style("display") !== "none" &&
             edge.target().style("display") !== "none";

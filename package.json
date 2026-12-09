@@ -1,14 +1,15 @@
-{
+﻿{
   "name": "graphracle",
   "version": "1.0.0",
   "description": "Database graph from oracle DDL",
   "license": "MIT",
-  "author": "Michał Szymeczek",
+  "author": "MichaĹ‚ Szymeczek",
   "type": "module",
   "main": "index.js",
   "scripts": {
     "test": "node --test",
-    "visualize": "node src/graphServer.js"
+    "visualize": "node src/graphServer.js",
+    "visualize:file": "node src/fileServer.js"
   },
   "dependencies": {
     "cytoscape": "^3.35.0",
@@ -17,3 +18,4 @@
     "pg": "^8.23.1"
   }
 }
+
