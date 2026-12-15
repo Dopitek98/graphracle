@@ -24,3 +24,9 @@ lerna-debug.log*
 # Operating system files
 .DS_Store
 Thumbs.db
+
+# idea
+idea.txt
+
+# Test files
+/src/test.js

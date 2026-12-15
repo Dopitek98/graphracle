@@ -282,10 +282,22 @@
         background: var(--violet);
       }
 
-      .filter-mark.indirect {
+      .filter-mark.certain-indirect {
+        height: 2px;
+        border-radius: 0;
+        background: #64c7aa;
+      }
+
+      .filter-mark.average-indirect {
         height: 2px;
         border-radius: 0;
         background: #e8b66c;
+      }
+
+      .filter-mark.weak-indirect {
+        height: 2px;
+        border-radius: 0;
+        background: #d98b8b;
       }
 
       .filter-count {
@@ -1095,10 +1107,22 @@
               <span class="filter-count" id="fk-filter-count">0</span>
             </label>
             <label class="filter-option">
-              <input type="checkbox" data-filter="indirectKeys" checked />
-              <span class="filter-mark indirect"></span>
-              <span>Indirect keys</span>
-              <span class="filter-count" id="indirect-filter-count">0</span>
+              <input type="checkbox" data-filter="certainIndirectMatches" checked />
+              <span class="filter-mark certain-indirect"></span>
+              <span>Certain indirect match</span>
+              <span class="filter-count" id="certain-indirect-filter-count">0</span>
+            </label>
+            <label class="filter-option">
+              <input type="checkbox" data-filter="averageIndirectMatches" checked />
+              <span class="filter-mark average-indirect"></span>
+              <span>Average indirect match</span>
+              <span class="filter-count" id="average-indirect-filter-count">0</span>
+            </label>
+            <label class="filter-option">
+              <input type="checkbox" data-filter="weakIndirectMatches" checked />
+              <span class="filter-mark weak-indirect"></span>
+              <span>Weak indirect match</span>
+              <span class="filter-count" id="weak-indirect-filter-count">0</span>
             </label>
           </div>
         </section>
@@ -1581,6 +1605,9 @@
             type: edge.type,
             schema: edge.sourceSchema,
             value: edge.value,
+            weight: edge.weight === undefined ? edge.value : edge.weight,
+            matches: edge.matches,
+            sampleSize: edge.sampleSize,
             constraintIdentity: edge.constraintIdentity || "",
           },
         }));
@@ -1687,12 +1714,36 @@
               },
             },
             {
-              selector: 'edge[type = "indirect_key"]',
+              selector: 'edge[type = "certain_indirect_match"]',
+              style: {
+                width: 1.8,
+                "line-color": "#64c7aa",
+                "line-style": "dotted",
+                "target-arrow-color": "#83dec2",
+                "target-arrow-shape": "triangle",
+                "arrow-scale": 0.9,
+                opacity: 0.9,
+              },
+            },
+            {
+              selector: 'edge[type = "average_indirect_match"]',
               style: {
                 width: 1.8,
                 "line-color": "#e8b66c",
                 "line-style": "dotted",
                 "target-arrow-color": "#f0c98a",
+                "target-arrow-shape": "triangle",
+                "arrow-scale": 0.9,
+                opacity: 0.9,
+              },
+            },
+            {
+              selector: 'edge[type = "weak_indirect_match"]',
+              style: {
+                width: 1.8,
+                "line-color": "#d98b8b",
+                "line-style": "dotted",
+                "target-arrow-color": "#edaaaa",
                 "target-arrow-shape": "triangle",
                 "arrow-scale": 0.9,
                 opacity: 0.9,
@@ -1746,8 +1797,12 @@
           model.columns.length;
         document.querySelector("#fk-filter-count").textContent =
           model.edges.filter((edge) => edge.type === "foreign_key").length;
-        document.querySelector("#indirect-filter-count").textContent =
-          model.edges.filter((edge) => edge.type === "indirect_key").length / 2;
+        document.querySelector("#certain-indirect-filter-count").textContent =
+          model.edges.filter((edge) => edge.type === "certain_indirect_match").length / 2;
+        document.querySelector("#average-indirect-filter-count").textContent =
+          model.edges.filter((edge) => edge.type === "average_indirect_match").length / 2;
+        document.querySelector("#weak-indirect-filter-count").textContent =
+          model.edges.filter((edge) => edge.type === "weak_indirect_match").length / 2;
         document.querySelector("#schema-name").textContent = model.schema;
         document.querySelector("#heading-schema").textContent = model.schema;
         document.querySelector("#page-title").textContent =
@@ -1819,14 +1874,18 @@
         const target = edge.target().data();
         setDetails({
           kind:
-            { foreign_key: "Foreign key", indirect_key: "Indirect key" }[
-              data.type
-            ] || "Column link",
+            {
+              foreign_key: "Foreign key",
+              certain_indirect_match: "Certain indirect match",
+              average_indirect_match: "Average indirect match",
+              weak_indirect_match: "Weak indirect match",
+            }[data.type] || "Column link",
           name: `${source.table ? `${source.table}.` : ""}${source.name} → ${target.table ? `${target.table}.` : ""}${target.name}`,
           fields: [
             ["Schema", data.schema],
             ["Constraint", data.constraintIdentity || "—"],
-            ["Value", data.value],
+            ["Weight", data.weight],
+            ["Matches", data.matches === undefined ? undefined : `${data.matches}/${data.sampleSize}`],
             ["Direction", "Directed"],
           ],
         });
@@ -1869,9 +1928,13 @@
           const typeEnabled =
             edgeType === "column"
               ? enabled.columnEdges
-              : edgeType === "indirect_key"
-                ? enabled.indirectKeys
-                : enabled.foreignKeys;
+              : edgeType === "certain_indirect_match"
+                ? enabled.certainIndirectMatches
+                : edgeType === "average_indirect_match"
+                  ? enabled.averageIndirectMatches
+                  : edgeType === "weak_indirect_match"
+                    ? enabled.weakIndirectMatches
+                    : enabled.foreignKeys;
           const endpointsVisible =
             edge.source().style("display") !== "none" &&
             edge.target().style("display") !== "none";

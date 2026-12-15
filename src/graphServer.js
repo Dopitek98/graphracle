@@ -40,7 +40,15 @@ async function readGraphModel() {
     throw new Error(`AGE graph "${graphName}" does not exist`);
   }
 
-  const [tableRows, columnRows, columnEdgeRows, foreignKeyRows, indirectKeyRows] = await Promise.all([
+  const [
+    tableRows,
+    columnRows,
+    columnEdgeRows,
+    foreignKeyRows,
+    certainIndirectMatchRows,
+    averageIndirectMatchRows,
+    weakIndirectMatchRows,
+  ] = await Promise.all([
     executeQuery(
       `SELECT props FROM cypher(${sqlStringLiteral(graphName)}, $$MATCH (n:Table) RETURN properties(n)$$) AS (props agtype)`,
     ),
@@ -54,7 +62,13 @@ async function readGraphModel() {
       `SELECT props FROM cypher(${sqlStringLiteral(graphName)}, $$MATCH ()-[r:foreign_key]->() RETURN properties(r)$$) AS (props agtype)`,
     ),
     executeQuery(
-      `SELECT props FROM cypher(${sqlStringLiteral(graphName)}, $$MATCH ()-[r:indirect_key]->() RETURN properties(r)$$) AS (props agtype)`,
+      `SELECT props FROM cypher(${sqlStringLiteral(graphName)}, $$MATCH ()-[r:certain_indirect_match]->() RETURN properties(r)$$) AS (props agtype)`,
+    ),
+    executeQuery(
+      `SELECT props FROM cypher(${sqlStringLiteral(graphName)}, $$MATCH ()-[r:average_indirect_match]->() RETURN properties(r)$$) AS (props agtype)`,
+    ),
+    executeQuery(
+      `SELECT props FROM cypher(${sqlStringLiteral(graphName)}, $$MATCH ()-[r:weak_indirect_match]->() RETURN properties(r)$$) AS (props agtype)`,
     ),
   ]);
   const tables = tableRows.rows.map(({ props }) => parseAgtype(props));
@@ -68,9 +82,17 @@ async function readGraphModel() {
       ...parseAgtype(props),
       type: "foreign_key",
     })),
-    ...indirectKeyRows.rows.map(({ props }) => ({
+    ...certainIndirectMatchRows.rows.map(({ props }) => ({
       ...parseAgtype(props),
-      type: "indirect_key",
+      type: "certain_indirect_match",
+    })),
+    ...averageIndirectMatchRows.rows.map(({ props }) => ({
+      ...parseAgtype(props),
+      type: "average_indirect_match",
+    })),
+    ...weakIndirectMatchRows.rows.map(({ props }) => ({
+      ...parseAgtype(props),
+      type: "weak_indirect_match",
     })),
   ];
   const schema = tables[0]?.schema || columns[0]?.schema || "HR";
