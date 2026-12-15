@@ -2,7 +2,10 @@ version: "3.9"
 
 services:
   age:
-    image: apache/age:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: graphracle-age:latest
     container_name: age
     restart: unless-stopped
     ports:
@@ -13,6 +16,7 @@ services:
       POSTGRES_DB: postgresDB
     volumes:
       - age_data:/var/lib/postgresql
+      - ./init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     networks:
       - graphracle-network
 
