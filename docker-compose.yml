@@ -20,8 +20,22 @@ services:
     networks:
       - graphracle-network
 
+  # ollama:
+  #   image: ollama/ollama
+  #   container_name: ollama
+  #   restart: unless-stopped
+  #   ports:
+  #     - "11434:11434"
+  #   environment:
+  #     OLLAMA_HOST: 0.0.0.0:11434
+  #   volumes:
+  #     - ollama_data:/root/.ollama
+  #   networks:
+  #     - graphracle-network
+
 volumes:
   age_data:
+  # ollama_data:
 
 networks:
   graphracle-network:

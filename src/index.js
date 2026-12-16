@@ -11,6 +11,8 @@ import {
 } from "./config/postgresAgeDatabase.js";
 import { firstStageImport } from "./firstStageImport.js";
 import { secondStageImport } from "./secondStageImport.js";
+import { thirdStageImport } from "./thirdStageImport.js";
+import { fourthStageImport } from "./fourthStageImport.js";
 import { oracleTypeConversions } from "./oraclePossibleConversions.js";
 
 let oracleInitialized = false;
@@ -36,6 +38,12 @@ try {
 
   await secondStageImport("HR");
   console.log("\n✅ Second stage import completed successfully");
+
+  await thirdStageImport();
+  console.log("\n✅ Third stage import completed successfully");
+
+  await fourthStageImport();
+  console.log("\n✅ Fourth stage import completed successfully");
 
   console.log(oracleTypeConversions);
 } catch (error) {

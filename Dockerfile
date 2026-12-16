@@ -5,8 +5,10 @@ FROM ${AGE_IMAGE} AS pgvector-build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        build-essential \
+       ca-certificates \
        git \
        postgresql-server-dev-18 \
+    && update-ca-certificates \
     && git clone --branch v0.8.1 --depth 1 https://github.com/pgvector/pgvector.git /tmp/pgvector \
     && make -C /tmp/pgvector \
     && make -C /tmp/pgvector install \
