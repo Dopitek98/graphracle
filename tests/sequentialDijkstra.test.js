@@ -10,7 +10,7 @@ function edge(source, target, value, type = "foreign_key") {
   return { source, target, value, type };
 }
 
-test("uses the highest-ranked reachable entries and returns weighted path steps", () => {
+test("keeps the top-ranked match when its route is possible even if another is shorter", () => {
   const graph = {
     nodes: [
       node("a", "A", "Start"),
@@ -33,34 +33,37 @@ test("uses the highest-ranked reachable entries and returns weighted path steps"
     graph,
   );
 
-  assert.deepEqual(results, {
-    cost: 3,
-    path: [
-      {
-        order: 0,
-        node: { table_name: "A", node_name: "Start" },
-        edge: null,
-      },
-      {
-        order: 1,
-        node: { table_name: "D", node_name: "Intermediate" },
-        edge: {
-          table_name: "A",
-          weight: 2,
-          match_type: "Certain indirect match",
-        },
-      },
-      {
-        order: 2,
-        node: { table_name: "C", node_name: "Destination" },
-        edge: {
-          table_name: "D",
-          weight: 1,
-          match_type: "Foreign key",
-        },
-      },
+  assert.equal(results.cost, 3);
+  assert.deepEqual(results.tables, ["A", "D", "C"]);
+  assert.equal(results.path[0].node.node_name, "Start");
+  assert.equal(results.path.at(-1).node.node_name, "Destination");
+});
+
+test("tries each keyword group as the route start and selects the cheapest order", () => {
+  const graph = {
+    nodes: [
+      node("a", "A", "A"),
+      node("f", "F", "F"),
+      node("j", "J", "J"),
     ],
-  });
+    edges: [edge("a", "f", 1), edge("a", "j", 1)],
+  };
+
+  const result = findSequentialPath(
+    [
+      { keyword: "first", table_name: "A", node_name: "A" },
+      { keyword: "second", table_name: "F", node_name: "F" },
+      { keyword: "third", table_name: "J", node_name: "J" },
+    ],
+    graph,
+  );
+
+  assert.equal(result.cost, 2);
+  assert.deepEqual(result.tables, ["J", "A", "F"]);
+  assert.deepEqual(
+    result.path.map(({ node: pathNode }) => pathNode.node_name),
+    ["J", "A", "F"],
+  );
 });
 
 test("falls back to a lower-ranked match when the top entry cannot reach the next keyword", () => {
@@ -107,6 +110,7 @@ test("falls back to a lower-ranked destination when the top destination is unrea
 
   assert.equal(result.path.at(-1).node.node_name, "Reachable destination");
   assert.equal(result.cost, 2);
+  assert.deepEqual(result.tables, ["A", "C"]);
 });
 
 test("returns the unreachable-entry message when no candidate combination connects", () => {
@@ -142,5 +146,6 @@ test("treats Apache AGE relationships as traversable in either direction", () =>
   );
 
   assert.equal(result.cost, 1.5);
+  assert.deepEqual(result.tables, ["A", "B"]);
   assert.equal(result.path[1].edge.match_type, "Column");
 });

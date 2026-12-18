@@ -1,7 +1,7 @@
-import { replaceEdges } from "./config/postgresAgeDatabase.js";
+import { replaceEdges } from "../config/postgresAgeDatabase.js";
 import { BatchQueryManager } from "./batchQueryManager.js";
 import { getTableNames } from "./importUtils.js";
-import { oracleTypeConversions } from "./oraclePossibleConversions.js";
+import { oracleTypeConversions } from "../converter/oraclePossibleConversions.js";
 
 const SAMPLE_SIZE = 5;
 const INDIRECT_MATCH_TYPES = [
@@ -110,7 +110,9 @@ function columnPairKey(tableA, columnA, tableB, columnB) {
 }
 
 export function classifyIndirectMatch(matches) {
-  return INDIRECT_MATCH_TYPES.find((matchType) => matchType.matches === matches);
+  return INDIRECT_MATCH_TYPES.find(
+    (matchType) => matchType.matches === matches,
+  );
 }
 
 export async function secondStageImport(schemaName = "HR") {

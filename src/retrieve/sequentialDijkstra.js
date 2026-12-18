@@ -132,6 +132,7 @@ function buildSegment(start, destination, shortestPaths) {
 function toResult(state, nodes) {
   return {
     cost: state.cost,
+    tables: [...new Set(state.nodeIds.map((identity) => nodes.get(identity).table_name))],
     path: state.nodeIds.map((identity, order) => {
       const node = nodes.get(identity);
       const step = order === 0 ? undefined : state.steps[order - 1];
@@ -158,7 +159,7 @@ export function findSequentialPath(reciprocalRankFusionResults, graph) {
     throw new TypeError("graph must contain nodes and edges arrays");
   }
   if (reciprocalRankFusionResults.length === 0) {
-    return { cost: 0, path: [] };
+    return { cost: 0, tables: [], path: [] };
   }
 
   const nodes = new Map();
@@ -209,71 +210,91 @@ export function findSequentialPath(reciprocalRankFusionResults, graph) {
     }
   }
   const groups = [...groupsByKeyword.values()];
+  const candidateGroups = groups.map((group) =>
+    group
+      .map((candidate, rank) => ({ ...candidate, rank }))
+      .filter((candidate) => candidate.node),
+  );
+  const unavailableGroup = candidateGroups.findIndex(
+    (candidates) => candidates.length === 0,
+  );
+  if (unavailableGroup !== -1) {
+    const first = groups[unavailableGroup][0]?.match;
+    const second =
+      groups.find((_, index) => index !== unavailableGroup)?.[0]?.match ?? first;
+    return unreachableMessage(first, second);
+  }
 
-  let states = groups[0]
-    .map((candidate, rank) =>
-      candidate.node
-        ? {
+  const shortestPathsByNode = new Map();
+  let best;
+
+  for (let startGroupIndex = 0; startGroupIndex < groups.length; startGroupIndex += 1) {
+    const groupOrder = Array.from(
+      { length: groups.length },
+      (_, offset) => (startGroupIndex + offset) % groups.length,
+    );
+    let states = candidateGroups[groupOrder[0]].map((candidate) => ({
+      nodeId: candidate.node.identity,
+      ranks: [candidate.rank],
+      cost: 0,
+      nodeIds: [candidate.node.identity],
+      steps: [],
+    }));
+
+    while (states.length > 0 && states[0].ranks.length < groups.length) {
+      const nextStates = new Map();
+      const groupIndex = groupOrder[states[0].ranks.length];
+
+      for (const state of states) {
+        let shortestPaths = shortestPathsByNode.get(state.nodeId);
+        if (!shortestPaths) {
+          shortestPaths = shortestPathsFrom(state.nodeId, nodes, adjacency);
+          shortestPathsByNode.set(state.nodeId, shortestPaths);
+        }
+
+        for (const candidate of candidateGroups[groupIndex]) {
+          const segment = buildSegment(
+            state.nodeId,
+            candidate.node.identity,
+            shortestPaths,
+          );
+          if (!segment) continue;
+
+          const nextState = {
             nodeId: candidate.node.identity,
-            ranks: [rank],
-            cost: 0,
-            nodeIds: [candidate.node.identity],
-            steps: [],
+            ranks: [...state.ranks, candidate.rank],
+            cost: state.cost + segment.cost,
+            nodeIds: [...state.nodeIds, ...segment.nodeIds.slice(1)],
+            steps: [...state.steps, ...segment.steps],
+          };
+          const current = nextStates.get(nextState.nodeId);
+          if (!current || compareStates(nextState, current) < 0) {
+            nextStates.set(nextState.nodeId, nextState);
           }
-        : undefined,
-    )
-    .filter(Boolean);
+        }
+      }
 
-  if (states.length === 0) {
+      states = [...nextStates.values()];
+    }
+
+    const route = states.reduce(
+      (currentBest, state) =>
+        !currentBest || compareStates(state, currentBest) < 0
+          ? state
+          : currentBest,
+      undefined,
+    );
+    if (route && (!best || route.cost < best.cost)) {
+      best = route;
+    }
+  }
+
+  if (!best) {
     const first = groups[0][0]?.match;
     const second = groups[1]?.[0]?.match ?? first;
     return unreachableMessage(first, second);
   }
 
-  for (let groupIndex = 1; groupIndex < groups.length; groupIndex += 1) {
-    const nextStates = new Map();
-    for (const state of states) {
-      const shortestPaths = shortestPathsFrom(state.nodeId, nodes, adjacency);
-      groups[groupIndex].forEach((candidate, rank) => {
-        if (!candidate.node) return;
-        const segment = buildSegment(
-          state.nodeId,
-          candidate.node.identity,
-          shortestPaths,
-        );
-        if (!segment) return;
-
-        const nextState = {
-          nodeId: candidate.node.identity,
-          ranks: [...state.ranks, rank],
-          cost: state.cost + segment.cost,
-          nodeIds: [...state.nodeIds, ...segment.nodeIds.slice(1)],
-          steps: [...state.steps, ...segment.steps],
-        };
-        const current = nextStates.get(nextState.nodeId);
-        if (!current || compareStates(nextState, current) < 0) {
-          nextStates.set(nextState.nodeId, nextState);
-        }
-      });
-    }
-
-    if (nextStates.size === 0) {
-      const previous = states.reduce((best, state) =>
-        !best || compareStates(state, best) < 0 ? state : best,
-      );
-      return unreachableMessage(
-        nodes.get(previous.nodeId),
-        groups[groupIndex][0]?.match,
-      );
-    }
-    states = [...nextStates.values()];
-  }
-
-  const best = states.reduce((currentBest, state) =>
-    !currentBest || compareStates(state, currentBest) < 0
-      ? state
-      : currentBest,
-  );
   return toResult(best, nodes);
 }
 

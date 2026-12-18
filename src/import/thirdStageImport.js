@@ -1,5 +1,5 @@
 import { OllamaEmbeddings } from "@langchain/ollama";
-import { executeQuery } from "./config/postgresAgeDatabase.js";
+import { executeQuery } from "../config/postgresAgeDatabase.js";
 
 const EMBEDDING_DIMENSIONS = 1024;
 const EMBEDDING_BATCH_SIZE = 64;
@@ -112,6 +112,8 @@ export async function thirdStageImport() {
     );
   }
 
-  console.log(`✅ Imported ${terms.length} node-name embeddings into public.terms`);
+  console.log(
+    `✅ Imported ${terms.length} node-name embeddings into public.terms`,
+  );
   return { termCount: terms.length };
 }

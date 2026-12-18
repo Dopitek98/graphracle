@@ -1,6 +1,6 @@
 import { ChatOllama } from "@langchain/ollama";
 import { z } from "zod";
-import { executeQuery } from "./config/postgresAgeDatabase.js";
+import { executeQuery } from "../config/postgresAgeDatabase.js";
 
 function normalizeSearchTerm(value) {
   return value
