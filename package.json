@@ -12,6 +12,7 @@
     "visualize:file": "node src/fileServer.js"
   },
   "dependencies": {
+    "@langchain/langgraph": "^1.8.1",
     "@langchain/ollama": "^1.3.2",
     "@langchain/openrouter": "^0.4.29",
     "compromise": "^14.21.0",

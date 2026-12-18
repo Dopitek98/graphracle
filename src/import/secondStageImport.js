@@ -3,11 +3,23 @@ import { BatchQueryManager } from "./batchQueryManager.js";
 import { getTableNames } from "./importUtils.js";
 import { oracleTypeConversions } from "../converter/oraclePossibleConversions.js";
 
-const SAMPLE_SIZE = 5;
+const SAMPLE_SIZE = process.env.SAMPLE_SIZE ?? 5;
 const INDIRECT_MATCH_TYPES = [
-  { matches: 5, type: "certain_indirect_match", weight: 1.3 },
-  { matches: 4, type: "average_indirect_match", weight: 1.5 },
-  { matches: 3, type: "weak_indirect_match", weight: 1.7 },
+  {
+    matches: 5,
+    type: "certain_indirect_match",
+    weight: process.env.CERTAIN_INDIRECT_MATCH || 2.0,
+  },
+  {
+    matches: 4,
+    type: "average_indirect_match",
+    weight: process.env.AVERAGE_INDIRECT_MATCH || 2.5,
+  },
+  {
+    matches: 3,
+    type: "weak_indirect_match",
+    weight: process.env.WEAK_INDIRECT_MATCH || 2.7,
+  },
 ];
 const CONCURRENCY_LIMIT = 10;
 const TIME_LIMIT_MINUTES = 60;
