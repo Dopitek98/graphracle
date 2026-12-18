@@ -1,4 +1,4 @@
-import { executeQuery } from "./config/oracleDatabase.js";
+import { executeQuery } from "../config/oracleDatabase.js";
 
 export class QueryExecutor {
   constructor(sql, queryId, maxRetries = 3, binds = []) {

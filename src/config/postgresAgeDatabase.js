@@ -241,6 +241,9 @@ async function replaceEdges(
           target: edge.target,
           sourceSchema: edge.sourceSchema,
           value: edge.value,
+          ...(edge.weight === undefined ? {} : { weight: edge.weight }),
+          ...(edge.matches === undefined ? {} : { matches: edge.matches }),
+          ...(edge.sampleSize === undefined ? {} : { sampleSize: edge.sampleSize }),
         }),
       );
       await runCypher(

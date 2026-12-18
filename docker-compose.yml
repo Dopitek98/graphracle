@@ -2,7 +2,10 @@ version: "3.9"
 
 services:
   age:
-    image: apache/age:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: graphracle-age:latest
     container_name: age
     restart: unless-stopped
     ports:
@@ -13,11 +16,26 @@ services:
       POSTGRES_DB: postgresDB
     volumes:
       - age_data:/var/lib/postgresql
+      - ./init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     networks:
       - graphracle-network
 
+  # ollama:
+  #   image: ollama/ollama
+  #   container_name: ollama
+  #   restart: unless-stopped
+  #   ports:
+  #     - "11434:11434"
+  #   environment:
+  #     OLLAMA_HOST: 0.0.0.0:11434
+  #   volumes:
+  #     - ollama_data:/root/.ollama
+  #   networks:
+  #     - graphracle-network
+
 volumes:
   age_data:
+  # ollama_data:
 
 networks:
   graphracle-network:

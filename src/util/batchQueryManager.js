@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { QueryExecutor } from "./QueryExecutor.js";
+import { QueryExecutor } from "./queryExecutor.js";
 
 const resultsDirectory = fileURLToPath(new URL("../results/", import.meta.url));
 
@@ -58,9 +58,7 @@ export class BatchQueryManager {
   }
 
   async persistResults() {
-    const currentTimestamp = new Date()
-      .toISOString()
-      .replace(/[:.]/g, "-");
+    const currentTimestamp = new Date().toISOString().replace(/[:.]/g, "-");
     const filePath = join(resultsDirectory, `${currentTimestamp}.txt`);
     const results = this.queries.map((query) => ({
       id: query.queryId,

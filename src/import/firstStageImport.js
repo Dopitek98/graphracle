@@ -1,10 +1,10 @@
-import { executeQuery } from "./config/oracleDatabase.js";
-import { importGraph } from "./config/postgresAgeDatabase.js";
+import { executeQuery } from "../config/oracleDatabase.js";
+import { importGraph } from "../config/postgresAgeDatabase.js";
 import { BatchQueryManager } from "./batchQueryManager.js";
-import { buildGraphModel } from "./graphImport.js";
+import { buildGraphModel } from "../graphImport.js";
 import { getTableNames } from "./importUtils.js";
 
-function generateSampleQuery(schemaName = "HR", tableName = null) {
+export function generateSampleQuery(schemaName = "HR", tableName = null) {
   return `
 SELECT JSON_OBJECT(
   'schema' VALUE UPPER('${schemaName}'),

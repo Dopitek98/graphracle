@@ -1,4 +1,4 @@
-import { executeQuery } from "./config/oracleDatabase.js";
+import { executeQuery } from "../config/oracleDatabase.js";
 
 export async function getTableNames(schemaName) {
   return await executeQuery(`

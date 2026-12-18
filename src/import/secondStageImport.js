@@ -1,11 +1,26 @@
-import { replaceEdges } from "./config/postgresAgeDatabase.js";
+import { replaceEdges } from "../config/postgresAgeDatabase.js";
 import { BatchQueryManager } from "./batchQueryManager.js";
 import { getTableNames } from "./importUtils.js";
-import { oracleTypeConversions } from "./oraclePossibleConversions.js";
+import { oracleTypeConversions } from "../converter/oraclePossibleConversions.js";
 
-const SAMPLE_SIZE = 5;
-const MIN_MATCHES = 3;
-const INDIRECT_KEY_VALUE = 1.3;
+const SAMPLE_SIZE = process.env.SAMPLE_SIZE ?? 5;
+const INDIRECT_MATCH_TYPES = [
+  {
+    matches: 5,
+    type: "certain_indirect_match",
+    weight: process.env.CERTAIN_INDIRECT_MATCH || 2.0,
+  },
+  {
+    matches: 4,
+    type: "average_indirect_match",
+    weight: process.env.AVERAGE_INDIRECT_MATCH || 2.5,
+  },
+  {
+    matches: 3,
+    type: "weak_indirect_match",
+    weight: process.env.WEAK_INDIRECT_MATCH || 2.7,
+  },
+];
 const CONCURRENCY_LIMIT = 10;
 const TIME_LIMIT_MINUTES = 60;
 const PROGRESS_INTERVAL_SECONDS = 5;
@@ -106,6 +121,12 @@ function columnPairKey(tableA, columnA, tableB, columnB) {
   return JSON.stringify([tableA, columnA, tableB, columnB]);
 }
 
+export function classifyIndirectMatch(matches) {
+  return INDIRECT_MATCH_TYPES.find(
+    (matchType) => matchType.matches === matches,
+  );
+}
+
 export async function secondStageImport(schemaName = "HR") {
   const schema = schemaName.toUpperCase();
   const stats = { databaseQueries: 0 };
@@ -114,7 +135,7 @@ export async function secondStageImport(schemaName = "HR") {
   stats.databaseQueries++;
   const tableNames = tablesResult.rows.map((row) => row.TABLE_NAME);
   console.log(
-    `\n📋 Found ${tableNames.length} tables in ${schema} schema for indirect key detection`,
+    `\n📋 Found ${tableNames.length} tables in ${schema} schema for indirect match detection`,
   );
 
   // Phase 1: columns of every table and the existing foreign key column pairs
@@ -207,7 +228,7 @@ FETCH FIRST ${SAMPLE_SIZE} ROWS ONLY`,
   // Phase 3: check which sampled values of a column appear in columns of other tables
   const comparisons = [];
   for (const source of columns) {
-    if (source.samples.length < MIN_MATCHES) {
+    if (source.samples.length < SAMPLE_SIZE) {
       continue;
     }
     for (const target of columns) {
@@ -253,14 +274,21 @@ FROM (
   const columnIdentity = ({ tableName, columnName }) =>
     JSON.stringify(["Column", schema, tableName, columnName]);
   const edgesByIdentity = new Map();
-  const indirectKeys = [];
+  const indirectMatches = [];
   comparisonResults.forEach((query, index) => {
     const matches = query.result?.rows?.[0]?.MATCHES ?? 0;
-    if (matches < MIN_MATCHES) {
+    const matchType = classifyIndirectMatch(matches);
+    if (!matchType) {
       return;
     }
     const { source, target } = comparisons[index];
-    indirectKeys.push({ source, target, matches });
+    indirectMatches.push({
+      source,
+      target,
+      matches,
+      type: matchType.type,
+      weight: matchType.weight,
+    });
     console.log(
       `🔑 ${source.tableName}.${source.columnName} -> ${target.tableName}.${target.columnName} (${matches}/${source.samples.length} values match)`,
     );
@@ -271,28 +299,37 @@ FROM (
       [sourceIdentity, targetIdentity],
       [targetIdentity, sourceIdentity],
     ]) {
-      const identity = JSON.stringify(["indirect_key", from, to]);
+      const identity = JSON.stringify([matchType.type, from, to]);
       edgesByIdentity.set(identity, {
-        type: "indirect_key",
+        type: matchType.type,
         identity,
         source: from,
         target: to,
         sourceSchema: schema,
-        value: INDIRECT_KEY_VALUE,
+        value: matchType.weight,
+        weight: matchType.weight,
+        matches,
+        sampleSize: SAMPLE_SIZE,
       });
     }
   });
 
   const edges = [...edgesByIdentity.values()];
-  await replaceEdges(
-    { schema, type: "indirect_key", edges },
-    process.env.DB_POSTGRES_GRAPH_NAME || "oracle_graph",
+  const graphName = process.env.DB_POSTGRES_GRAPH_NAME || "oracle_graph";
+  await Promise.all(
+    INDIRECT_MATCH_TYPES.map(({ type }) =>
+      replaceEdges(
+        { schema, type, edges: edges.filter((edge) => edge.type === type) },
+        graphName,
+      ),
+    ),
   );
+  await replaceEdges({ schema, type: "indirect_key", edges: [] }, graphName);
 
   console.log(
-    `✅ Imported ${indirectKeys.length} indirect key relations (${edges.length} graph edges) into AGE`,
+    `✅ Imported ${indirectMatches.length} indirect match relations (${edges.length} graph edges) into AGE`,
   );
   console.log(`📊 Total Oracle queries executed: ${stats.databaseQueries}`);
 
-  return { indirectKeys, edges, databaseQueries: stats.databaseQueries };
+  return { indirectMatches, edges, databaseQueries: stats.databaseQueries };
 }
