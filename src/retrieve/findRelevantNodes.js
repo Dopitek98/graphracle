@@ -5,6 +5,7 @@ import { executeQuery } from "../config/postgresAgeDatabase.js";
 
 const EMBEDDING_DIMENSIONS = 1024;
 const RESULTS_PER_KEYWORD = 5;
+const MIN_LEXICAL_SCORE = 0.85;
 const VERIFIED_PAY_MODEL = "deepseek/deepseek-v4.1-flash";
 const STOP_WORDS = new Set([
   "a",
@@ -68,6 +69,38 @@ function normalizeKeywords(values) {
     }
   }
   return [...keywords];
+}
+
+export function generateKeywordCombinations(keywords) {
+  const combinations = [];
+  const seenCombinations = new Set();
+  const selected = [];
+
+  function addCombinationsOfLength(length) {
+    if (selected.length === length) {
+      const combination = selected.join(" ");
+      if (!seenCombinations.has(combination)) {
+        seenCombinations.add(combination);
+        combinations.push(combination);
+      }
+      return;
+    }
+
+    for (const keyword of keywords) {
+      if (selected.includes(keyword)) {
+        continue;
+      }
+      selected.push(keyword);
+      addCombinationsOfLength(length);
+      selected.pop();
+    }
+  }
+
+  for (let length = 2; length <= Math.min(3, keywords.length); length += 1) {
+    addCombinationsOfLength(length);
+  }
+
+  return combinations;
 }
 
 function parseEmbedding(value, description) {
@@ -141,6 +174,10 @@ export async function findRelevantNodes(question) {
   }
 
   const keywords = await extractKeywords(question);
+  const combinationKeywords = generateKeywordCombinations(keywords).filter(
+    (keyword) => !keywords.includes(keyword),
+  );
+  const searchKeywords = [...keywords, ...combinationKeywords];
   const embeddings = new OllamaEmbeddings({
     model: process.env.OLLAMA_EMBEDDING_MODEL ?? "qwen3-embedding:latest",
     baseUrl: process.env.OLLAMA_BASE_URL ?? "http://localhost:11434",
@@ -153,6 +190,7 @@ export async function findRelevantNodes(question) {
       `WITH candidates AS (
          SELECT
            query.keyword,
+           query.is_combination,
            t.table_name,
            t.node_name,
            candidate.term AS matched_word,
@@ -164,39 +202,48 @@ export async function findRelevantNodes(question) {
          CROSS JOIN LATERAL unnest(
            COALESCE(t.search_terms, ARRAY[]::text[]) || ARRAY[t.node_name]
          ) AS candidate(term)
-         CROSS JOIN unnest($1::text[]) AS query(keyword)
+         CROSS JOIN (
+           SELECT keyword, false AS is_combination
+           FROM unnest($1::text[]) AS normal_keyword(keyword)
+           UNION ALL
+           SELECT keyword, true AS is_combination
+           FROM unnest($2::text[]) AS combination_keyword(keyword)
+         ) AS query
          WHERE t.node_name <> t.table_name
        ),
        node_scores AS (
          SELECT
            keyword,
+           is_combination,
            table_name,
            node_name,
            MAX(score) AS score,
            (array_agg(matched_word ORDER BY score DESC, matched_word))[1]
              AS matched_word
          FROM candidates
-           GROUP BY keyword, table_name, node_name
+           GROUP BY keyword, is_combination, table_name, node_name
        ),
        ranked_nodes AS (
          SELECT
            keyword,
+           is_combination,
            table_name,
            node_name,
            score,
            matched_word,
            row_number() OVER (
-             PARTITION BY keyword
+             PARTITION BY keyword, is_combination
              ORDER BY score DESC, table_name, node_name
            ) AS keyword_rank
          FROM node_scores
-         WHERE score > 0
+         WHERE (is_combination AND score > $4::real)
+            OR (NOT is_combination AND score > 0)
        )
        SELECT keyword, table_name, node_name, matched_word, score
        FROM ranked_nodes
-       WHERE keyword_rank <= $2::int
+       WHERE keyword_rank <= $3::int
        ORDER BY keyword, keyword_rank`,
-      [keywords, RESULTS_PER_KEYWORD],
+      [keywords, combinationKeywords, RESULTS_PER_KEYWORD, MIN_LEXICAL_SCORE],
     ),
     executeQuery(
       `SELECT
@@ -236,10 +283,7 @@ export async function findRelevantNodes(question) {
   );
   const termVectors = termsResult.rows.map((row) => ({
     row,
-    vector: parseEmbedding(
-      row.embedding,
-      `${row.table_name}.${row.node_name}`,
-    ),
+    vector: parseEmbedding(row.embedding, `${row.table_name}.${row.node_name}`),
   }));
   const embeddingMatches = queryVectors.flatMap((queryVector, keywordIndex) =>
     termVectors
@@ -261,7 +305,7 @@ export async function findRelevantNodes(question) {
   );
 
   return {
-    keywords,
+    keywords: searchKeywords,
     lexicalMatches: lexicalResult.rows,
     embeddingMatches,
   };
