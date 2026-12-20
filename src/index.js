@@ -9,11 +9,11 @@ import {
   initializeDatabase as initializeAgeDatabase,
   closeDatabase as closeAgeDatabase,
 } from "./config/postgresAgeDatabase.js";
-import { firstStageImport } from "./firstStageImport.js";
-import { secondStageImport } from "./secondStageImport.js";
-import { thirdStageImport } from "./thirdStageImport.js";
-import { fourthStageImport } from "./fourthStageImport.js";
-import { oracleTypeConversions } from "./oraclePossibleConversions.js";
+import { firstStageImport } from "./import/firstStageImport.js";
+import { secondStageImport } from "./import/secondStageImport.js";
+import { thirdStageImport } from "./import/thirdStageImport.js";
+import { fourthStageImport } from "./import/fourthStageImport.js";
+import { oracleTypeConversions } from "./converter/oraclePossibleConversions.js";
 
 let oracleInitialized = false;
 let ageInitialized = false;
