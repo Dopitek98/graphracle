@@ -82,6 +82,33 @@ async function executeQuery(sql, binds = []) {
   }
 }
 
+async function executeTransaction(callback) {
+  if (!pool) {
+    throw new Error("PostgreSQL AGE database has not been initialized");
+  }
+  if (typeof callback !== "function") {
+    throw new TypeError("Transaction callback must be a function");
+  }
+
+  const client = await pool.connect();
+  try {
+    await configureAgeClient(client);
+    await client.query("BEGIN");
+    const result = await callback((sql, binds = []) => client.query(sql, binds));
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackError) {
+      error.message += ` (rollback failed: ${rollbackError.message})`;
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 function cypherLiteral(value) {
   return JSON.stringify(value);
 }
@@ -277,6 +304,7 @@ async function closeDatabase() {
 export {
   initializeDatabase,
   executeQuery,
+  executeTransaction,
   importGraph,
   replaceEdges,
   closeDatabase,

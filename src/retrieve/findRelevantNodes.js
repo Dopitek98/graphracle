@@ -1,6 +1,6 @@
 import { ChatOllama, OllamaEmbeddings } from "@langchain/ollama";
 import { z } from "zod";
-import { executeQuery } from "../config/postgresAgeDatabase.js";
+import { executeQuery } from "../config/postgresDatabase.js";
 import { createCopilotStructuredAgent } from "../llm/chatCopilot.js";
 
 const EMBEDDING_DIMENSIONS = 1024;
