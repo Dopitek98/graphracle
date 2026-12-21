@@ -1,4 +1,4 @@
-import { executeTransaction } from "./config/postgresAgeDatabase.js";
+import { executeTransaction } from "../config/postgresDatabase.js";
 
 export async function persistResults(results, usage) {
   await executeTransaction(async (query) => {
