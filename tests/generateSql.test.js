@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getTableNamesFromPath } from "./generateSql.js";
+import { getTableNamesFromPath } from "../src/retrieve/generateSql.js";
 
 test("getTableNamesFromPath returns unique path tables in order", () => {
   assert.deepEqual(

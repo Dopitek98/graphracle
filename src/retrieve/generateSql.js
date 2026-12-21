@@ -1,8 +1,17 @@
-import { ChatOpenRouter } from "@langchain/openrouter";
 import { z } from "zod";
 import { executeQuery } from "../config/oracleDatabase.js";
+import { createCopilotStructuredAgent } from "../llm/chatCopilot.js";
 
-const SQL_MODEL = "deepseek/deepseek-v4.1-flash";
+const sqlAgent = createCopilotStructuredAgent({
+  name: "sql_generator",
+  schema: z.object({ sql: z.string().min(1) }),
+  model: process.env.COPILOT_MODEL,
+  prompt: `Write one valid, read-only Oracle SQL query that answers the user's question.
+
+Use only the supplied tables and their columns. Respect the Dijkstra path when choosing joins and join keys. The DDL contains column types, definitions, indexes, primary keys, foreign keys, and constraints. Do not invent schema details.
+
+If the user did not request a row count, limit the result to 100 rows using Oracle syntax (FETCH FIRST 100 ROWS ONLY, equivalent to LIMIT 100). Return only the SQL query in the sql field; do not include markdown or explanations.`,
+});
 
 export function getTableNamesFromPath(pathState) {
   if (!Array.isArray(pathState?.tables)) {
@@ -92,18 +101,11 @@ export async function generateSql({ question, path, usedTables }) {
     throw new TypeError("usedTables must contain table DDL");
   }
 
-  const model = new ChatOpenRouter({
-    model: process.env.OLLAMA_SQL_MODEL ?? SQL_MODEL,
-    temperature: 0,
-  }).withStructuredOutput(z.object({ sql: z.string().min(1) }));
-  const response = await model.invoke(
-    `Write one valid, read-only Oracle SQL query that answers the user's question.
-
-Use only the supplied tables and their columns. Respect the Dijkstra path when choosing joins and join keys. The DDL contains column types, definitions, indexes, primary keys, foreign keys, and constraints. Do not invent schema details.
-
-If the user did not request a row count, limit the result to 100 rows using Oracle syntax (FETCH FIRST 100 ROWS ONLY, equivalent to LIMIT 100). Return only the SQL query in the sql field; do not include markdown or explanations.
-
-User question:
+  const { structuredResponse } = await sqlAgent.invoke({
+    messages: [
+      {
+        role: "user",
+        content: `User question:
 ${question}
 
 Dijkstra path:
@@ -111,9 +113,11 @@ ${JSON.stringify(path)}
 
 Table DDL:
 ${JSON.stringify(usedTables)}`,
-  );
+      },
+    ],
+  });
 
-  const sqlQuery = response.sql.trim();
+  const sqlQuery = structuredResponse.sql.trim();
   if (!/^(SELECT|WITH)\b/i.test(sqlQuery)) {
     throw new Error("SQL generation must return a SELECT or WITH query");
   }

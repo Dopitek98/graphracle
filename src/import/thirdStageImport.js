@@ -99,7 +99,9 @@ export async function thirdStageImport() {
   for (let offset = 0; offset < terms.length; offset += EMBEDDING_BATCH_SIZE) {
     const batch = terms.slice(offset, offset + EMBEDDING_BATCH_SIZE);
     const vectors = await embeddings.embedDocuments(
-      batch.map(({ nodeName }) => nodeName),
+      batch.map(({ tableName, nodeName }) =>
+        `${tableName} ${nodeName}`.toUpperCase(),
+      ),
     );
     if (vectors.length !== batch.length) {
       throw new Error(

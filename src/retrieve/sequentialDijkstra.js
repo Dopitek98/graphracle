@@ -1,4 +1,4 @@
-import { executeQuery } from "../config/postgresAgeDatabase.js";
+import { executeQuery } from "../config/postgresDatabase.js";
 
 const MATCH_TYPES = {
   column: "Column",
@@ -33,7 +33,9 @@ function normalizeEdge(edge) {
   const type = edge.type ?? edge.edge_type ?? properties.type;
   const weight = Number(edge.weight ?? properties.weight ?? properties.value);
   if (!Number.isFinite(weight) || weight < 0) {
-    throw new TypeError(`Graph edge ${type ?? "unknown"} must have a non-negative weight`);
+    throw new TypeError(
+      `Graph edge ${type ?? "unknown"} must have a non-negative weight`,
+    );
   }
   return {
     source: edge.source ?? properties.source,
@@ -132,7 +134,11 @@ function buildSegment(start, destination, shortestPaths) {
 function toResult(state, nodes) {
   return {
     cost: state.cost,
-    tables: [...new Set(state.nodeIds.map((identity) => nodes.get(identity).table_name))],
+    tables: [
+      ...new Set(
+        state.nodeIds.map((identity) => nodes.get(identity).table_name),
+      ),
+    ],
     path: state.nodeIds.map((identity, order) => {
       const node = nodes.get(identity);
       const step = order === 0 ? undefined : state.steps[order - 1];
@@ -175,7 +181,9 @@ export function findSequentialPath(reciprocalRankFusionResults, graph) {
     }
   }
 
-  const adjacency = new Map([...nodes.keys()].map((identity) => [identity, []]));
+  const adjacency = new Map(
+    [...nodes.keys()].map((identity) => [identity, []]),
+  );
   for (const rawEdge of graph.edges) {
     const edge = normalizeEdge(rawEdge);
     if (!nodes.has(edge.source) || !nodes.has(edge.target)) continue;
@@ -221,14 +229,19 @@ export function findSequentialPath(reciprocalRankFusionResults, graph) {
   if (unavailableGroup !== -1) {
     const first = groups[unavailableGroup][0]?.match;
     const second =
-      groups.find((_, index) => index !== unavailableGroup)?.[0]?.match ?? first;
+      groups.find((_, index) => index !== unavailableGroup)?.[0]?.match ??
+      first;
     return unreachableMessage(first, second);
   }
 
   const shortestPathsByNode = new Map();
   let best;
 
-  for (let startGroupIndex = 0; startGroupIndex < groups.length; startGroupIndex += 1) {
+  for (
+    let startGroupIndex = 0;
+    startGroupIndex < groups.length;
+    startGroupIndex += 1
+  ) {
     const groupOrder = Array.from(
       { length: groups.length },
       (_, offset) => (startGroupIndex + offset) % groups.length,
@@ -300,7 +313,9 @@ export function findSequentialPath(reciprocalRankFusionResults, graph) {
 
 async function loadGraph(graphName) {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(graphName)) {
-    throw new Error("DB_POSTGRES_GRAPH_NAME must contain only letters, numbers, and underscores");
+    throw new Error(
+      "DB_POSTGRES_GRAPH_NAME must contain only letters, numbers, and underscores",
+    );
   }
   const graphLiteral = `'${graphName.replace(/'/g, "''")}'`;
   const [nodeResult, edgeResult] = await Promise.all([

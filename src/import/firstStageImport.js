@@ -1,8 +1,8 @@
 import { executeQuery } from "../config/oracleDatabase.js";
 import { importGraph } from "../config/postgresAgeDatabase.js";
-import { BatchQueryManager } from "./batchQueryManager.js";
+import { BatchQueryManager } from "../util/batchQueryManager.js";
 import { buildGraphModel } from "../graphImport.js";
-import { getTableNames } from "./importUtils.js";
+import { getTableNames } from "../util/importUtils.js";
 
 export function generateSampleQuery(schemaName = "HR", tableName = null) {
   return `

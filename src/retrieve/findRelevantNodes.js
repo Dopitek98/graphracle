@@ -1,12 +1,11 @@
 import { ChatOllama, OllamaEmbeddings } from "@langchain/ollama";
-import { ChatOpenRouter } from "@langchain/openrouter";
 import { z } from "zod";
-import { executeQuery } from "../config/postgresAgeDatabase.js";
+import { executeQuery } from "../config/postgresDatabase.js";
+import { createCopilotStructuredAgent } from "../llm/chatCopilot.js";
 
 const EMBEDDING_DIMENSIONS = 1024;
 const RESULTS_PER_KEYWORD = 5;
 const MIN_LEXICAL_SCORE = 0.85;
-const VERIFIED_PAY_MODEL = "deepseek/deepseek-v4.1-flash";
 const STOP_WORDS = new Set([
   "a",
   "about",
@@ -53,6 +52,14 @@ const STOP_WORDS = new Set([
 
 const KeywordSchema = z.object({
   keywords: z.array(z.string()),
+});
+
+const keywordAgent = createCopilotStructuredAgent({
+  name: "keyword_extractor",
+  schema: KeywordSchema,
+  model: process.env.COPILOT_MODEL,
+  prompt:
+    'Extract the meaningful database-search keywords from the user\'s question. Exclude stop words, question words, numeric values and identifiers, but keep the nouns that describe them. Return lowercase keywords or short phrases only. Example: "In which country currently is my package with number 5455?" -> ["country", "package"].',
 });
 
 function normalizeKeywords(values) {
@@ -150,16 +157,10 @@ async function extractKeywords(question) {
   //   temperature: 0,
   // }).withStructuredOutput(KeywordSchema);
 
-  const model = new ChatOpenRouter({
-    model: VERIFIED_PAY_MODEL,
-    temperature: 0,
-  }).withStructuredOutput(KeywordSchema);
-
-  const response = await model.invoke(
-    `Extract the meaningful database-search keywords from this question. Exclude stop words, question words, numeric values and identifiers, but keep the nouns that describe them. Return lowercase keywords or short phrases only. Example: "In which country currently is my package with number 5455?" -> ["country", "package"].\n\nQuestion: ${question}`,
-  );
-  const parsed = KeywordSchema.parse(response);
-  const keywords = normalizeKeywords(parsed.keywords);
+  const { structuredResponse } = await keywordAgent.invoke({
+    messages: [{ role: "user", content: `Question: ${question}` }],
+  });
+  const keywords = normalizeKeywords(structuredResponse.keywords);
   if (keywords.length === 0) {
     throw new Error(
       "No searchable keywords could be extracted from the question",

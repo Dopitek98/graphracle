@@ -1,9 +1,18 @@
 import { replaceEdges } from "../config/postgresAgeDatabase.js";
-import { BatchQueryManager } from "./batchQueryManager.js";
-import { getTableNames } from "./importUtils.js";
+import { BatchQueryManager } from "../util/batchQueryManager.js";
+import { getTableNames } from "../util/importUtils.js";
 import { oracleTypeConversions } from "../converter/oraclePossibleConversions.js";
 
-const SAMPLE_SIZE = process.env.SAMPLE_SIZE ?? 5;
+function parseSampleSize(value) {
+  const normalizedValue = value?.trim().replace(/;$/, "").trim();
+  const sampleSize = Number(normalizedValue ?? 5);
+  if (!Number.isSafeInteger(sampleSize) || sampleSize < 1) {
+    throw new Error("SAMPLE_SIZE must be a positive integer");
+  }
+  return sampleSize;
+}
+
+const SAMPLE_SIZE = parseSampleSize(process.env.SAMPLE_SIZE);
 const INDIRECT_MATCH_TYPES = [
   {
     matches: 5,
@@ -212,11 +221,14 @@ WHERE c.constraint_type = 'R'
       return {
         id: `S${index + 1}`,
         sql: `
-SELECT DISTINCT ${valueExpression} AS VAL
-FROM ${quoteIdentifier(schema)}.${quoteIdentifier(column.tableName)}
-WHERE ${quotedColumn} IS NOT NULL
-FETCH FIRST ${SAMPLE_SIZE} ROWS ONLY`,
-        binds: [],
+SELECT VAL
+FROM (
+  SELECT DISTINCT ${valueExpression} AS VAL
+  FROM ${quoteIdentifier(schema)}.${quoteIdentifier(column.tableName)}
+  WHERE ${quotedColumn} IS NOT NULL
+)
+WHERE ROWNUM <= :1`,
+        binds: [SAMPLE_SIZE],
       };
     }),
     stats,
