@@ -38,9 +38,9 @@ async function initializeDatabase() {
     user: process.env.DB_ORACLE_USER,
     password: process.env.DB_ORACLE_PASSWORD,
     connectString: process.env.DB_ORACLE_CONNECT_STRING,
-    poolMin: 2,
-    poolMax: 10,
-    poolIncrement: 1,
+    poolMin: Number(process.env.DB_ORACLE_POOL_MIN ?? 2),
+    poolMax: Number(process.env.DB_ORACLE_POOL_MAX ?? 10),
+    poolIncrement: Number(process.env.DB_ORACLE_POOL_INCREMENT ?? 1),
   });
 
   console.log("Oracle 19c connection pool initialized");

@@ -1,4 +1,4 @@
-import { ChatOllama, OllamaEmbeddings } from "@langchain/ollama";
+import { OllamaEmbeddings } from "@langchain/ollama";
 import { z } from "zod";
 import { executeQuery } from "../config/postgresDatabase.js";
 import { createCopilotStructuredAgent } from "../llm/chatCopilot.js";
