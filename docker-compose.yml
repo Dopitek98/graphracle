@@ -20,23 +20,49 @@ services:
     networks:
       - graphracle-network
 
-  # ollama:
-  #   image: ollama/ollama
-  #   container_name: ollama
-  #   restart: unless-stopped
-  #   ports:
-  #     - "11434:11434"
-  #   environment:
-  #     OLLAMA_HOST: 0.0.0.0:11434
-  #   volumes:
-  #     - ollama_data:/root/.ollama
-  #   networks:
-  #     - graphracle-network
+  ollama:
+    build:
+      context: ./ollama
+      dockerfile: Dockerfile
+    image: graphracle-ollama-qwen3:latest
+    container_name: ollama
+    restart: unless-stopped
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+    expose:
+      - "11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - ollama-internal
+
+  ollama-proxy:
+    image: nginx:alpine
+    container_name: ollama-proxy
+    restart: unless-stopped
+    depends_on:
+      ollama:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ./nginx/ollama.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - ollama-internal
+      - ollama-proxy-network
 
 volumes:
   age_data:
-  # ollama_data:
 
 networks:
   graphracle-network:
+    driver: bridge
+  ollama-internal:
+    driver: bridge
+    internal: true
+  ollama-proxy-network:
     driver: bridge
