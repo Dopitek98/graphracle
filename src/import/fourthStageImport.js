@@ -1,6 +1,6 @@
-import { ChatOllama } from "@langchain/ollama";
 import { z } from "zod";
 import { executeQuery } from "../config/postgresAgeDatabase.js";
+import { ChatCopilot } from "../llm/chatCopilot.js";
 
 function normalizeSearchTerm(value) {
   return value
@@ -100,11 +100,8 @@ export async function fourthStageImport() {
     ORDER BY table_name, node_name
   `);
 
-  const model = new ChatOllama({
-    model: process.env.OLLAMA_CHAT_MODEL ?? "qwen3.5:9b",
-    baseUrl: process.env.OLLAMA_BASE_URL ?? "http://localhost:11434",
-    keepAlive: "10m",
-    temperature: 0,
+  const model = new ChatCopilot({
+    model: process.env.COPILOT_MODEL,
   }).withStructuredOutput(SearchTermsSchema);
 
   for (const [index, row] of result.rows.entries()) {
@@ -117,7 +114,7 @@ export async function fourthStageImport() {
       const generatedTerms = parsed.search_terms.map(normalizeSearchTerm);
       if (new Set(generatedTerms).size !== 10) {
         console.warn(
-          `Ollama returned fewer than 10 distinct search terms for ${row.table_name}.${row.node_name}`,
+          `Copilot returned fewer than 10 distinct search terms for ${row.table_name}.${row.node_name}`,
         );
       }
 
