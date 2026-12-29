@@ -1,5 +1,5 @@
 import { executeQuery } from "../config/oracleDatabase.js";
-import { importGraph } from "../config/postgresAgeDatabase.js";
+import { importGraph } from "../config/postgresDatabase.js";
 import { BatchQueryManager } from "../util/batchQueryManager.js";
 import { buildGraphModel } from "../graphImport.js";
 import { getTableNames } from "../util/importUtils.js";

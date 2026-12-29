@@ -1,5 +1,5 @@
 import { OllamaEmbeddings } from "@langchain/ollama";
-import { executeQuery } from "../config/postgresAgeDatabase.js";
+import { executeQuery } from "../config/postgresDatabase.js";
 
 const EMBEDDING_DIMENSIONS = 1024;
 const EMBEDDING_BATCH_SIZE = 64;

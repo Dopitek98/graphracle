@@ -134,6 +134,41 @@ test("uses quoted, schema-qualified DDL constraints and pairs composite/self FKs
   );
 });
 
+test("reads columns from Oracle global temporary table DDL", () => {
+  const model = buildGraphModel(
+    [
+      {
+        id: "temporary",
+        result: {
+          rows: [
+            {
+              JSON_DOC: JSON.stringify({
+                schema: "A",
+                tables: [
+                  {
+                    tableName: "TEMP_DATA",
+                    ddl: `CREATE GLOBAL TEMPORARY TABLE "A"."TEMP_DATA" (
+                      "ID" NUMBER,
+                      "VALUE" VARCHAR2(100)
+                    ) ON COMMIT DELETE ROWS`,
+                    columnComments: [],
+                  },
+                ],
+              }),
+            },
+          ],
+        },
+      },
+    ],
+    "A",
+  );
+
+  assert.deepEqual(
+    model.columns.map(({ name }) => name),
+    ["ID", "VALUE"],
+  );
+});
+
 test("uses DDL instead of conflicting comments and reports unresolved references", async () => {
   const fixture = await loadFixture();
   const baseline = buildGraphModel(

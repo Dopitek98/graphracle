@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { executeQuery } from "../config/postgresAgeDatabase.js";
+import { executeQuery } from "../config/postgresDatabase.js";
 import { ChatCopilot } from "../llm/chatCopilot.js";
 
 function normalizeSearchTerm(value) {

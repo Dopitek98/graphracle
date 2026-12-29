@@ -1,4 +1,4 @@
-import { replaceEdges } from "../config/postgresAgeDatabase.js";
+import { replaceEdges } from "../config/postgresDatabase.js";
 import { BatchQueryManager } from "../util/batchQueryManager.js";
 import { getTableNames } from "../util/importUtils.js";
 import { oracleTypeConversions } from "../converter/oraclePossibleConversions.js";
