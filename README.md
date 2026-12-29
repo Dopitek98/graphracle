@@ -31,3 +31,33 @@ AGE must also be loaded and added to the search path for each connection:
 LOAD 'age';
 SET search_path = ag_catalog, "$user", public;
 ```
+
+## Oracle sample schemas
+
+Start the separate Oracle XE database with the HR, CO, and SH sample schemas:
+
+```sh
+docker compose -f docker-compose.oracle.yml up -d
+```
+
+On its first startup, the container downloads the
+[Oracle sample schemas v23.3](https://github.com/oracle-samples/db-sample-schemas/releases/tag/v23.3)
+and installs them in `XEPDB1`. The installer uses SQL*Loader, included in the
+image, to load the Sales History CSV files. Connect at `localhost:1521/XEPDB1`;
+the schema users are `HR`, `CO`, and `SH`. Their default password is `OracleSample21`.
+Set `ORACLE_PASSWORD` and `ORACLE_SAMPLE_SCHEMA_PASSWORD` in your environment
+or a local `.env` file to override the database and schema passwords.
+
+The init hook runs only on an empty `oracle_data` volume. If the volume already
+exists or the first install failed (for example, with `ORA-20999`), run the
+`up -d` command above to pick up the current configuration, wait for Oracle to
+start, then run the installer manually. No volume reset or interactive prompts
+are needed:
+
+```sh
+docker compose -f docker-compose.oracle.yml exec -T oracle-xe bash /container-entrypoint-initdb.d/02-install-sample-schemas.sh
+```
+
+The installer replaces the `HR`, `CO`, and `SH` schemas, including their data.
+After it prints `Oracle sample schemas installed.`, refresh the connection in
+DBeaver.
