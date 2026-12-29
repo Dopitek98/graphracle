@@ -9,8 +9,7 @@ const sqlAgent = createCopilotStructuredAgent({
   prompt: `Write one valid, read-only Oracle SQL query that answers the user's question.
 
 Use only the supplied tables and their columns. Respect the Dijkstra path when choosing joins and join keys. The DDL contains column types, definitions, indexes, primary keys, foreign keys, and constraints. Do not invent schema details.
-
-If the user did not request a row count, limit the result to 100 rows using Oracle syntax (FETCH FIRST 100 ROWS ONLY, equivalent to LIMIT 100). Return only the SQL query in the sql field; do not include markdown or explanations.`,
+`,
 });
 
 export function getTableNamesFromPath(pathState) {

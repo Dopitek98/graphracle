@@ -1,0 +1,16 @@
+services:
+  oracle-xe:
+    image: gvenzl/oracle-xe:21
+    container_name: graphracle-oracle-xe
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1521:1521"
+    environment:
+      ORACLE_PASSWORD: ${ORACLE_PASSWORD:-OracleLocal123}
+      SAMPLE_SCHEMA_PASSWORD: ${ORACLE_SAMPLE_SCHEMA_PASSWORD:-OracleSample21}
+    volumes:
+      - oracle_data:/opt/oracle/oradata
+      - ./docker/oracle/install-sample-schemas.sh:/container-entrypoint-initdb.d/02-install-sample-schemas.sh:ro
+
+volumes:
+  oracle_data:

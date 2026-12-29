@@ -8,7 +8,7 @@ import {
 import {
   initializeDatabase as initializeAgeDatabase,
   closeDatabase as closeAgeDatabase,
-} from "./config/postgresAgeDatabase.js";
+} from "./config/postgresDatabase.js";
 import { firstStageImport } from "./import/firstStageImport.js";
 import { secondStageImport } from "./import/secondStageImport.js";
 import { thirdStageImport } from "./import/thirdStageImport.js";

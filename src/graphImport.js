@@ -130,14 +130,22 @@ function parseIdentifierList(tokens, openIndex, description) {
 
 function findCreateTable(tokens, schema, tableName) {
   for (let index = 0; index < tokens.length - 2; index++) {
-    if (
-      tokens[index].value !== "CREATE" ||
-      tokens[index + 1].value !== "TABLE"
-    ) {
+    if (tokens[index].value !== "CREATE") {
       continue;
     }
 
-    let identifier = readIdentifier(tokens, index + 2, "table name");
+    let tableIndex = index + 1;
+    if (
+      tokens[tableIndex]?.value === "GLOBAL" &&
+      tokens[tableIndex + 1]?.value === "TEMPORARY"
+    ) {
+      tableIndex += 2;
+    }
+    if (tokens[tableIndex]?.value !== "TABLE") {
+      continue;
+    }
+
+    let identifier = readIdentifier(tokens, tableIndex + 1, "table name");
     let ddlSchema = schema;
     let ddlTable = identifier.value;
     if (tokens[identifier.next]?.value === ".") {

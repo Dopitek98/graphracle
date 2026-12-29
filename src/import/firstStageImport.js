@@ -1,5 +1,5 @@
 import { executeQuery } from "../config/oracleDatabase.js";
-import { importGraph } from "../config/postgresAgeDatabase.js";
+import { importGraph } from "../config/postgresDatabase.js";
 import { BatchQueryManager } from "../util/batchQueryManager.js";
 import { buildGraphModel } from "../graphImport.js";
 import { getTableNames } from "../util/importUtils.js";
@@ -27,7 +27,7 @@ SELECT JSON_OBJECT(
           WHERE cc.OWNER = t.OWNER
             AND cc.TABLE_NAME = t.TABLE_NAME
             AND cc.COMMENTS IS NOT NULL
-        ), TO_CLOB('[]')) FORMAT JSON
+        ), JSON_ARRAY(NULL ABSENT ON NULL RETURNING CLOB)) FORMAT JSON
         RETURNING CLOB
       )
       ORDER BY t.TABLE_NAME
@@ -39,7 +39,7 @@ SELECT JSON_OBJECT(
       AND tc.TABLE_NAME = t.TABLE_NAME
     WHERE t.OWNER = UPPER('${schemaName}')
       ${tableName ? `AND t.TABLE_NAME = UPPER('${tableName}')` : ""}
-  ), TO_CLOB('[]')) FORMAT JSON
+  ), JSON_ARRAY(NULL ABSENT ON NULL RETURNING CLOB)) FORMAT JSON
   RETURNING CLOB
 ) AS JSON_DOC
 FROM DUAL`;

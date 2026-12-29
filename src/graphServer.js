@@ -2,7 +2,7 @@ import dotenv from "dotenv";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { initializeDatabase, executeQuery, closeDatabase } from "./config/postgresAgeDatabase.js";
+import { initializeDatabase, executeQuery, closeDatabase } from "./config/postgresDatabase.js";
 
 dotenv.config({ path: fileURLToPath(new URL("./.env", import.meta.url)) });
 
