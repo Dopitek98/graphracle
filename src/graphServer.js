@@ -18,6 +18,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 }
 
 const htmlPath = fileURLToPath(new URL("../visual/indexFromDb.html", import.meta.url));
+const graphWorkerPath = fileURLToPath(new URL("../visual/graphWorker.js", import.meta.url));
 const cytoscapePath = fileURLToPath(
   new URL("../node_modules/cytoscape/dist/cytoscape.min.js", import.meta.url),
 );
@@ -119,6 +120,15 @@ const server = createServer(async (request, response) => {
     if (request.method === "GET" && (pathname === "/" || pathname === "/visual/indexFromDb.html")) {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       response.end(await readFile(htmlPath));
+      return;
+    }
+
+    if (request.method === "GET" && pathname === "/visual/graphWorker.js") {
+      response.writeHead(200, {
+        "content-type": "text/javascript; charset=utf-8",
+        "cache-control": "no-store",
+      });
+      response.end(await readFile(graphWorkerPath));
       return;
     }
 

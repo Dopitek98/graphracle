@@ -3,7 +3,7 @@ startup, `init.sql` enables AGE, `pg_trgm`, and `vector` in the configured
 database:
 
 ```sh
-docker compose up --build
+docker compose --env-file src/.env up --build
 ```
 
 Ollama is accessible from Windows at `http://127.0.0.1:11434` through a
@@ -42,7 +42,7 @@ docker compose -f docker-compose.oracle.yml up -d
 
 On its first startup, the container downloads the
 [Oracle sample schemas v23.3](https://github.com/oracle-samples/db-sample-schemas/releases/tag/v23.3)
-and installs them in `XEPDB1`. The installer uses SQL*Loader, included in the
+and installs them in `XEPDB1`. The installer uses SQL\*Loader, included in the
 image, to load the Sales History CSV files. Connect at `localhost:1521/XEPDB1`;
 the schema users are `HR`, `CO`, and `SH`. Their default password is `OracleSample21`.
 Set `ORACLE_PASSWORD` and `ORACLE_SAMPLE_SCHEMA_PASSWORD` in your environment
