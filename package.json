@@ -9,8 +9,10 @@
   "scripts": {
     "test": "node --test",
     "copilot:login": "node src/copilotLogin.js",
+    "community": "node community/createCommunityGraph.js",
     "server": "node --env-file=src/.env src/server.js",
     "visualize": "node src/graphServer.js",
+    "visualize:community": "node src/graphServer.js --graph=community_graph",
     "visualize:file": "node src/fileServer.js"
   },
   "dependencies": {

@@ -3,12 +3,19 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { initializeDatabase, executeQuery, closeDatabase } from "./config/postgresDatabase.js";
+import { EDGE_TYPES, GRAPH_NAMES, NODE_TYPES } from "../visual/graphEnums.js";
 
 dotenv.config({ path: fileURLToPath(new URL("./.env", import.meta.url)) });
 
-const graphName = process.env.DB_POSTGRES_GRAPH_NAME || "oracle_graph";
-if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(graphName)) {
-  throw new Error("DB_POSTGRES_GRAPH_NAME must contain only letters, numbers, and underscores");
+const graphArgument = process.argv.find((argument) =>
+  argument.startsWith("--graph="),
+);
+const graphName =
+  graphArgument?.slice("--graph=".length) ||
+  process.env.DB_POSTGRES_GRAPH_NAME ||
+  GRAPH_NAMES.ORACLE;
+if (!Object.values(GRAPH_NAMES).includes(graphName)) {
+  throw new Error(`Unsupported graph "${graphName}"`);
 }
 
 const host = "127.0.0.1";
@@ -19,6 +26,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 
 const htmlPath = fileURLToPath(new URL("../visual/indexFromDb.html", import.meta.url));
 const graphWorkerPath = fileURLToPath(new URL("../visual/graphWorker.js", import.meta.url));
+const graphEnumsPath = fileURLToPath(new URL("../visual/graphEnums.js", import.meta.url));
 const cytoscapePath = fileURLToPath(
   new URL("../node_modules/cytoscape/dist/cytoscape.min.js", import.meta.url),
 );
@@ -32,71 +40,49 @@ function sqlStringLiteral(value) {
   return `'${value.replace(/'/g, "''")}'`;
 }
 
-async function readGraphModel() {
+async function readGraphModel(selectedGraph) {
   const graphExists = await executeQuery(
     "SELECT 1 FROM ag_catalog.ag_graph WHERE name = $1",
-    [graphName],
+    [selectedGraph],
   );
   if (graphExists.rowCount === 0) {
-    throw new Error(`AGE graph "${graphName}" does not exist`);
+    throw new Error(`AGE graph "${selectedGraph}" does not exist`);
   }
 
-  const [
-    tableRows,
-    columnRows,
-    columnEdgeRows,
-    foreignKeyRows,
-    certainIndirectMatchRows,
-    averageIndirectMatchRows,
-    weakIndirectMatchRows,
-  ] = await Promise.all([
-    executeQuery(
-      `SELECT props FROM cypher(${sqlStringLiteral(graphName)}, $$MATCH (n:Table) RETURN properties(n)$$) AS (props agtype)`,
-    ),
-    executeQuery(
-      `SELECT props FROM cypher(${sqlStringLiteral(graphName)}, $$MATCH (n:Column) RETURN properties(n)$$) AS (props agtype)`,
-    ),
-    executeQuery(
-      `SELECT props FROM cypher(${sqlStringLiteral(graphName)}, $$MATCH ()-[r:column]->() RETURN properties(r)$$) AS (props agtype)`,
-    ),
-    executeQuery(
-      `SELECT props FROM cypher(${sqlStringLiteral(graphName)}, $$MATCH ()-[r:foreign_key]->() RETURN properties(r)$$) AS (props agtype)`,
-    ),
-    executeQuery(
-      `SELECT props FROM cypher(${sqlStringLiteral(graphName)}, $$MATCH ()-[r:certain_indirect_match]->() RETURN properties(r)$$) AS (props agtype)`,
-    ),
-    executeQuery(
-      `SELECT props FROM cypher(${sqlStringLiteral(graphName)}, $$MATCH ()-[r:average_indirect_match]->() RETURN properties(r)$$) AS (props agtype)`,
-    ),
-    executeQuery(
-      `SELECT props FROM cypher(${sqlStringLiteral(graphName)}, $$MATCH ()-[r:weak_indirect_match]->() RETURN properties(r)$$) AS (props agtype)`,
-    ),
-  ]);
-  const tables = tableRows.rows.map(({ props }) => parseAgtype(props));
-  const columns = columnRows.rows.map(({ props }) => parseAgtype(props));
-  const edges = [
-    ...columnEdgeRows.rows.map(({ props }) => ({
-      ...parseAgtype(props),
-      type: "column",
-    })),
-    ...foreignKeyRows.rows.map(({ props }) => ({
-      ...parseAgtype(props),
-      type: "foreign_key",
-    })),
-    ...certainIndirectMatchRows.rows.map(({ props }) => ({
-      ...parseAgtype(props),
-      type: "certain_indirect_match",
-    })),
-    ...averageIndirectMatchRows.rows.map(({ props }) => ({
-      ...parseAgtype(props),
-      type: "average_indirect_match",
-    })),
-    ...weakIndirectMatchRows.rows.map(({ props }) => ({
-      ...parseAgtype(props),
-      type: "weak_indirect_match",
-    })),
-  ];
-  const schema = tables[0]?.schema || columns[0]?.schema || "HR";
+  const nodeResults = await executeQuery(
+    `SELECT node_labels, props
+     FROM cypher(${sqlStringLiteral(selectedGraph)}, $$
+       MATCH (n)
+       RETURN labels(n), properties(n)
+     $$) AS (node_labels agtype, props agtype)`,
+  );
+  const tables = [];
+  const columns = [];
+  for (const { node_labels, props } of nodeResults.rows) {
+    const labels = parseAgtype(node_labels);
+    const properties = parseAgtype(props);
+    if (labels.includes(NODE_TYPES.TABLE)) {
+      tables.push(properties);
+    } else if (labels.includes(NODE_TYPES.COLUMN)) {
+      columns.push(properties);
+    }
+  }
+
+  const edgeResults = await executeQuery(
+    `SELECT edge_type, props
+     FROM cypher(${sqlStringLiteral(selectedGraph)}, $$
+       MATCH ()-[r]->()
+       RETURN type(r), properties(r)
+     $$) AS (edge_type agtype, props agtype)`,
+  );
+  const availableEdgeTypes = new Set(Object.values(EDGE_TYPES));
+  const edges = edgeResults.rows.flatMap(({ edge_type, props }) => {
+    const type = parseAgtype(edge_type);
+    return availableEdgeTypes.has(type)
+      ? [{ ...parseAgtype(props), type }]
+      : [];
+  });
+  const schema = tables[0]?.schema || columns[0]?.schema || selectedGraph;
 
   return { schema, tables, columns, edges };
 }
@@ -113,7 +99,16 @@ const server = createServer(async (request, response) => {
   const pathname = new URL(request.url, "http://localhost").pathname;
   try {
     if (request.method === "GET" && pathname === "/api/graph") {
-      sendJson(response, 200, { graph: graphName, model: await readGraphModel() });
+      const url = new URL(request.url, "http://localhost");
+      const selectedGraph = url.searchParams.get("graph") || graphName;
+      if (!Object.values(GRAPH_NAMES).includes(selectedGraph)) {
+        sendJson(response, 400, { error: `Unsupported graph "${selectedGraph}"` });
+        return;
+      }
+      sendJson(response, 200, {
+        graph: selectedGraph,
+        model: await readGraphModel(selectedGraph),
+      });
       return;
     }
 
@@ -129,6 +124,15 @@ const server = createServer(async (request, response) => {
         "cache-control": "no-store",
       });
       response.end(await readFile(graphWorkerPath));
+      return;
+    }
+
+    if (request.method === "GET" && pathname === "/visual/graphEnums.js") {
+      response.writeHead(200, {
+        "content-type": "text/javascript; charset=utf-8",
+        "cache-control": "no-store",
+      });
+      response.end(await readFile(graphEnumsPath));
       return;
     }
 
