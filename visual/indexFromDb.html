@@ -198,7 +198,7 @@
         font-weight: 550;
       }
 
-      #graph-select {
+      #graph-select, #community-select {
         max-width: 145px;
         padding: 4px 22px 4px 7px;
         border: 1px solid var(--line-strong);
@@ -1067,6 +1067,10 @@
 
         <section class="side-section" aria-labelledby="display-heading">
           <h2 class="section-label" id="display-heading">Display</h2>
+          <label for="community-select" hidden>
+            <span class="visually-hidden">Filter by community</span>
+            <select id="community-select"></select>
+          </label>
           <div class="filter-list" id="filter-list"></div>
         </section>
 
@@ -1217,6 +1221,7 @@
 
     <script type="module">
       import { EDGE_TYPES, GRAPH_NAMES, NODE_TYPES } from "/visual/graphEnums.js";
+      import { communityColor, updateCommunityFilter } from "/visual/communityDisplay.js";
 
       const filterDefinitions = [
         { type: NODE_TYPES.TABLE, label: "Tables", marker: "table" },
@@ -1242,6 +1247,7 @@
       ];
       const filterList = document.querySelector("#filter-list");
       const graphSelect = document.querySelector("#graph-select");
+      const communitySelect = document.querySelector("#community-select");
       const filterCounts = new Map();
       for (const definition of filterDefinitions) {
         const option = document.createElement("label");
@@ -1310,10 +1316,11 @@
 
       function prepareGraphInWorker(model) {
         const id = ++workerRequestId;
-        const tables = model.tables.map(({ identity, schema, name }) => [
+        const tables = model.tables.map(({ identity, schema, name, community }) => [
           identity,
           schema,
           name,
+          community,
         ]);
         const columns = model.columns.map(({ tableIdentity, schema, table }) => [
           tableIdentity,
@@ -1342,7 +1349,9 @@
               name: table.name,
               schema: table.schema,
               description: table.description || "",
-              searchText: `${table.schema} ${table.name} ${table.description || ""}`.toLowerCase(),
+              community: table.community,
+              communityColor: communityColor(table.community),
+              searchText: `${table.schema} ${table.name} ${table.description || ""} ${table.community || ""}`.toLowerCase(),
             },
             position: { x: positions[positionIndex++], y: positions[positionIndex++] },
           });
@@ -1436,6 +1445,10 @@
                 "font-weight": 700,
                 color: "#d8f8fc",
               },
+            },
+            {
+              selector: "node[?communityColor]",
+              style: { "border-color": "data(communityColor)", "border-width": 3 },
             },
             {
               selector: `node[kind = "${NODE_TYPES.COLUMN}"]`,
@@ -1571,10 +1584,11 @@
           filterCounts.get(type).textContent = edgeCount(type);
         }
         const isCommunityGraph = model.graph === GRAPH_NAMES.COMMUNITY;
+        const communityCount = updateCommunityFilter(communitySelect, model.tables);
         document.querySelector("#metric-fourth-label").textContent =
-          isCommunityGraph ? "Related edges" : "FK column pairs";
+          isCommunityGraph ? "Communities" : "FK column pairs";
         document.querySelector("#metric-fourth").textContent = isCommunityGraph
-          ? edgeCount(EDGE_TYPES.RELATED)
+          ? communityCount
           : edgeCount(EDGE_TYPES.FOREIGN_KEY) / 2;
         document.querySelector("#schema-name").textContent = model.schema;
         document.querySelector("#heading-schema").textContent = model.schema;
@@ -1582,7 +1596,7 @@
           ? `${model.schema} Community Graph`
           : `${model.schema} Data Graph`;
         document.querySelector("#page-subtitle").textContent = isCommunityGraph
-          ? "Explore table relationships aggregated from foreign keys and indirect matches."
+          ? "Explore Leiden communities and their weighted table relationships."
           : "Explore tables, columns, and foreign-key relationships.";
         applyFilters();
       }
@@ -1624,7 +1638,7 @@
         const neighborhood = node.closedNeighborhood();
         cy.elements().not(neighborhood).addClass("dimmed");
         const data = node.data();
-        const fields = [["Schema", data.schema]];
+        const fields = [["Schema", data.schema], ["Community", data.community]];
         if (data.kind === NODE_TYPES.COLUMN) fields.push(["Table", data.table]);
         setDetails({
           kind: data.kind,
@@ -1681,13 +1695,15 @@
           filterInputs.map((input) => [input.dataset.filter, input.checked]),
         );
         const search = document.querySelector("#search-input").value.trim().toLowerCase();
+        const community = communitySelect.value;
 
         cy.batch(() => {
           const visibleNodeIds = new Set();
           cy.nodes().forEach((node) => {
             const data = node.data();
             const typeEnabled = enabled[data.kind];
-            const visible = typeEnabled && (!search || data.searchText.includes(search));
+            const visible = typeEnabled && (!community || data.community === community) &&
+              (!search || data.searchText.includes(search));
             node.style("display", visible ? "element" : "none");
             if (visible) visibleNodeIds.add(data.id);
           });
@@ -1744,6 +1760,12 @@
       loadButton.addEventListener("click", () => loadGraph(graphSelect.value));
       graphSelect.addEventListener("change", () => loadGraph(graphSelect.value));
       filterInputs.forEach((input) => input.addEventListener("change", applyFilters));
+      communitySelect.addEventListener("change", () => {
+        clearSelection();
+        applyFilters();
+        const visible = cy?.elements(":visible");
+        if (visible?.length) cy.fit(visible, 48);
+      });
       document.querySelector("#search-input").addEventListener("input", applyFilters);
       document.querySelector("#layout-button").addEventListener("click", () => {
         layoutGraph().catch((error) =>

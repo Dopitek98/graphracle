@@ -62,6 +62,41 @@ The installer replaces the `HR`, `CO`, and `SH` schemas, including their data.
 After it prints `Oracle sample schemas installed.`, refresh the connection in
 DBeaver.
 
+## Community graph from PostgreSQL AGE
+
+From the project directory, with PostgreSQL AGE running and the source graph already imported:
+
+```powershell
+npm run community
+npm run visualize:community
+```
+
+Open `http://127.0.0.1:3000` for color-coded community layouts, a community
+filter, and each table’s membership in the selection details. The command
+rebuilds `community_graph`, setting the `community` property on every `Table`
+node to `community_1`, `community_2`, etc., without changing the source graph. The source defaults to
+`oracle_graph` and can be set with `DB_POSTGRES_GRAPH_NAME` in `src/.env`.
+
+Leiden uses the stored relationship `value` as an edge weight (`weight`, then
+relationship-type defaults, if missing). It projects imported column links
+between tables, counts mirrored column relationships once for clustering,
+and treats table connections as undirected. An isolated table gets its own
+community. The number of communities is data-driven: lower the resolution
+for coarser groups, or raise it for finer groups. The default is `1` and can
+be overridden via `COMMUNITY_RESOLUTION` or `--resolution`:
+
+```powershell
+npm run community -- --resolution=0.5
+```
+
+For the file viewer, export the rebuilt graph and load it using **Load result
+JSON** at `http://127.0.0.1:3000/visual/indexFromFile.html` with the explorer
+server running:
+
+```powershell
+npm run community -- --output=results\community.json
+```
+
 ## Synthetic schema for Leiden
 
 From the project directory, preview and then seed the Apache AGE graph:

@@ -1,5 +1,8 @@
 import dotenv from "dotenv";
+import { writeFile } from "node:fs/promises";
+import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
+import { assignCommunities, validateResolution } from "./leidenCommunities.js";
 import {
   closeDatabase,
   executeTransaction,
@@ -10,14 +13,15 @@ dotenv.config({
   path: fileURLToPath(new URL("../src/.env", import.meta.url)),
 });
 
-const SOURCE_GRAPH = "oracle_graph";
+const SOURCE_GRAPH = process.env.DB_POSTGRES_GRAPH_NAME || "oracle_graph";
 const COMMUNITY_GRAPH = "community_graph";
-const EDGE_WEIGHTS = {
-  foreign_key: 3,
-  weak_indirect_match: 1,
-  average_indirect_match: 1.5,
-  certain_indirect_match: 2,
-};
+const EDGE_WEIGHTS = new Map([
+  ["foreign_key", 3],
+  ["weak_indirect_match", 1],
+  ["average_indirect_match", 1.5],
+  ["certain_indirect_match", 2],
+  ["related", 1],
+]);
 
 function validateGraphName(graphName) {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(graphName)) {
@@ -66,16 +70,24 @@ function parseAgtypeString(value, fieldName) {
   return parsed;
 }
 
+function relationshipWeight(edge) {
+  const fallback = EDGE_WEIGHTS.get(edge.type);
+  if (fallback === undefined) {
+    throw new Error(`Unsupported relationship type: ${edge.type}`);
+  }
+  const value = edge.value ?? edge.weight ?? fallback;
+  const weight = typeof value === "string" && value.trim() ? Number(value) : value;
+  if (!Number.isFinite(weight) || weight < 0) {
+    throw new Error(`Invalid relationship weight for ${edge.type}: ${value}`);
+  }
+  return weight;
+}
+
 export function aggregateRelatedEdges(edges) {
   const weightsByPair = new Map();
   for (const edge of edges) {
-    const weight = EDGE_WEIGHTS[edge.type];
-    if (weight === undefined) {
-      throw new Error(`Unsupported relationship type: ${edge.type}`);
-    }
-    if (edge.source === edge.target) {
-      continue;
-    }
+    const weight = relationshipWeight(edge);
+    if (edge.source === edge.target) continue;
 
     const pairKey = JSON.stringify([edge.source, edge.target]);
     const aggregate = weightsByPair.get(pairKey) ?? {
@@ -101,6 +113,25 @@ export function aggregateRelatedEdges(edges) {
     );
 }
 
+export function projectClusteringEdges(edges) {
+  const keyedEdges = Map.groupBy(
+    edges.filter((edge) => edge.relationshipKey !== undefined),
+    (edge) => edge.relationshipKey,
+  );
+  return edges.map((edge) => {
+    const pair = keyedEdges.get(edge.relationshipKey);
+    const mirrored = pair?.length === 2 &&
+      pair[0].fromColumn === pair[1].toColumn &&
+      pair[0].toColumn === pair[1].fromColumn;
+    // One imported relationship is often stored twice, once in each direction.
+    return {
+      source: edge.source,
+      target: edge.target,
+      value: relationshipWeight(edge) / (mirrored ? 2 : 1),
+    };
+  });
+}
+
 async function runCypher(query, graphName, execute) {
   const sql = `SELECT * FROM cypher(
     ${sqlStringLiteral(graphName)},
@@ -118,40 +149,55 @@ async function readTableNodes(graphName, execute) {
 
 async function readTableEdges(graphName, execute) {
   const edges = [];
-  for (const type of Object.keys(EDGE_WEIGHTS)) {
+  for (const type of EDGE_WEIGHTS.keys()) {
+    const pattern = type === "related"
+      ? "(source:Table)-[r:related]->(target:Table)"
+      : `(source:Table)-[:column]->(:Column)-[r:${type}]->(:Column)<-[:column]-(target:Table)`;
     const result = await execute(
-      `SELECT source_identity, target_identity, source_schema
+      `SELECT source_identity, target_identity, source_schema, props
        FROM cypher(${sqlStringLiteral(graphName)}, $$
-         MATCH (source:Table)-[:column]->(:Column)-[r:${type}]->(:Column)<-[:column]-(target:Table)
-         RETURN source.identity AS source_identity,
-                target.identity AS target_identity,
-                source.schema AS source_schema
+         MATCH ${pattern}
+         RETURN source.identity, target.identity, source.schema, properties(r)
        $$) AS (
          source_identity agtype,
          target_identity agtype,
-         source_schema agtype
+         source_schema agtype,
+         props agtype
        )`,
     );
-    edges.push(
-      ...result.rows.map((row) => ({
+    for (const row of result.rows) {
+      const { value, weight, source: fromColumn, target: toColumn, constraintIdentity } =
+        parseAgtype(row.props, "relationship properties");
+      const relationshipKey = type !== "related" && fromColumn && toColumn
+        ? JSON.stringify([type, constraintIdentity, ...[fromColumn, toColumn].sort()])
+        : undefined;
+      edges.push({
+        relationshipKey,
+        fromColumn,
+        toColumn,
         type,
         source: parseAgtypeString(row.source_identity, "source identity"),
         target: parseAgtypeString(row.target_identity, "target identity"),
-        sourceSchema: parseAgtypeString(row.source_schema, "source schema"),
-      })),
-    );
+        sourceSchema: row.source_schema === null
+          ? graphName
+          : parseAgtypeString(row.source_schema, "source schema"),
+        value,
+        weight,
+      });
+    }
   }
   return edges;
 }
 
-export async function createCommunityGraph() {
+export async function createCommunityGraph({ resolution = 1 } = {}) {
+  validateResolution(resolution);
   validateGraphName(SOURCE_GRAPH);
   validateGraphName(COMMUNITY_GRAPH);
   if (SOURCE_GRAPH === COMMUNITY_GRAPH) {
     throw new Error("Source graph and community graph must be different");
   }
 
-  await executeTransaction(async (execute) => {
+  return executeTransaction(async (execute) => {
     const sourceExists = await execute(
       "SELECT 1 FROM ag_catalog.ag_graph WHERE name = $1",
       [SOURCE_GRAPH],
@@ -166,6 +212,10 @@ export async function createCommunityGraph() {
     }
     const edges = await readTableEdges(SOURCE_GRAPH, execute);
     const relatedEdges = aggregateRelatedEdges(edges);
+    const memberships = assignCommunities(tables, projectClusteringEdges(edges), resolution);
+    const assignedTables = tables
+      .map((table) => ({ ...table, community: memberships.get(table.identity) }))
+      .sort((left, right) => left.identity.localeCompare(right.identity));
 
     const communityExists = await execute(
       "SELECT 1 FROM ag_catalog.ag_graph WHERE name = $1",
@@ -184,9 +234,7 @@ export async function createCommunityGraph() {
 
     await runCypher("MATCH (node) DETACH DELETE node", COMMUNITY_GRAPH, execute);
 
-    const tableRows = tables
-      .sort((left, right) => left.identity.localeCompare(right.identity))
-      .map(cypherMap);
+    const tableRows = assignedTables.map(cypherMap);
     await runCypher(
       `UNWIND [${tableRows.join(", ")}] AS row
        MERGE (table:Table {identity: row.identity})
@@ -217,18 +265,38 @@ export async function createCommunityGraph() {
       );
     }
 
-    console.log(
-      `Created ${COMMUNITY_GRAPH} from ${SOURCE_GRAPH}: ${tables.length} tables, ${relatedEdges.length} related edges`,
-    );
+    const schemas = new Set(assignedTables.map(({ schema }) => schema).filter(Boolean));
+    return {
+      schema: schemas.size > 1 ? "Multiple schemas" : schemas.values().next().value || COMMUNITY_GRAPH,
+      tables: assignedTables,
+      columns: [],
+      edges: relatedEdges.map((edge) => ({ ...edge, type: "related" })),
+    };
   });
 }
 
 async function main() {
   let initialized = false;
   try {
+    const { values } = parseArgs({
+      options: {
+        resolution: { type: "string" },
+        output: { type: "string" },
+      },
+    });
+    const resolution = Number(values.resolution ?? process.env.COMMUNITY_RESOLUTION ?? 1);
+    validateResolution(resolution);
     await initializeDatabase();
     initialized = true;
-    await createCommunityGraph();
+    const model = await createCommunityGraph({ resolution });
+    const count = new Set(model.tables.map((table) => table.community)).size;
+    console.log(
+      `Created ${COMMUNITY_GRAPH} from ${SOURCE_GRAPH}: ${model.tables.length} tables, ${model.edges.length} related edges, ${count} Leiden communities (resolution ${resolution})`,
+    );
+    if (values.output) {
+      await writeFile(values.output, JSON.stringify({ graph: COMMUNITY_GRAPH, model }, null, 2) + "\n");
+      console.log(`Exported the community graph to ${values.output}`);
+    }
   } catch (error) {
     console.error("Failed to create community graph:", error);
     process.exitCode = 1;

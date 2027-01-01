@@ -26,7 +26,12 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 
 const htmlPath = fileURLToPath(new URL("../visual/indexFromDb.html", import.meta.url));
 const graphWorkerPath = fileURLToPath(new URL("../visual/graphWorker.js", import.meta.url));
-const graphEnumsPath = fileURLToPath(new URL("../visual/graphEnums.js", import.meta.url));
+const staticExplorerFiles = new Map([
+  ["/visual/graphEnums.js", ["../visual/graphEnums.js", "text/javascript"]],
+  ["/visual/communityDisplay.js", ["../visual/communityDisplay.js", "text/javascript"]],
+  ["/visual/indexFromFile.html", ["../visual/indexFromFile.html", "text/html"]],
+  ["/src/graphImport.js", ["./graphImport.js", "text/javascript"]],
+]);
 const cytoscapePath = fileURLToPath(
   new URL("../node_modules/cytoscape/dist/cytoscape.min.js", import.meta.url),
 );
@@ -82,7 +87,11 @@ async function readGraphModel(selectedGraph) {
       ? [{ ...parseAgtype(props), type }]
       : [];
   });
-  const schema = tables[0]?.schema || columns[0]?.schema || selectedGraph;
+  let schema = tables[0]?.schema || columns[0]?.schema || selectedGraph;
+  if (selectedGraph === GRAPH_NAMES.COMMUNITY) {
+    const schemas = new Set(tables.map((table) => table.schema).filter(Boolean));
+    schema = schemas.size > 1 ? "Multiple schemas" : schemas.values().next().value || selectedGraph;
+  }
 
   return { schema, tables, columns, edges };
 }
@@ -127,12 +136,14 @@ const server = createServer(async (request, response) => {
       return;
     }
 
-    if (request.method === "GET" && pathname === "/visual/graphEnums.js") {
+    if (request.method === "GET" && staticExplorerFiles.has(pathname)) {
+      const [path, contentType] = staticExplorerFiles.get(pathname);
+      const content = await readFile(new URL(path, import.meta.url));
       response.writeHead(200, {
-        "content-type": "text/javascript; charset=utf-8",
+        "content-type": `${contentType}; charset=utf-8`,
         "cache-control": "no-store",
       });
-      response.end(await readFile(graphEnumsPath));
+      response.end(content);
       return;
     }
 

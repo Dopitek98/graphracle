@@ -32,6 +32,33 @@ export function createGraphPositions(tableData, columnData) {
   const gridColumns = Math.max(1, Math.ceil(Math.sqrt(groupCount)));
   const positions = new Float32Array((tableData.length + columnData.length) * 2);
 
+  if (columnData.length === 0 && tableData.some((table) => table[3])) {
+    const communities = Map.groupBy(tableData.keys(), (index) => tableData[index][3]);
+    const sorted = [...communities].sort(([a], [b]) =>
+      (a ?? "").localeCompare(b ?? "", "en", { numeric: true }),
+    );
+    const rowLimit = Math.max(6, Math.ceil(Math.sqrt(tableData.length) * 1.6));
+    let x = 0;
+    let y = 0;
+    let rowHeight = 0;
+    for (const [, members] of sorted) {
+      const width = Math.ceil(Math.sqrt(members.length));
+      const height = Math.ceil(members.length / width);
+      if (x && x + width > rowLimit) {
+        x = 0;
+        y += rowHeight + 1;
+        rowHeight = 0;
+      }
+      members.forEach((index, offset) => {
+        positions[index * 2] = (x + offset % width) * 170;
+        positions[index * 2 + 1] = (y + Math.floor(offset / width)) * 80;
+      });
+      x += width + 1;
+      rowHeight = Math.max(rowHeight, height);
+    }
+    return positions;
+  }
+
   for (let index = 0; index < tableData.length; index += 1) {
     const x = (index % gridColumns) * tileWidth + tileWidth / 2;
     const y = Math.floor(index / gridColumns) * tileHeight + 32;
@@ -59,7 +86,7 @@ export function createGraphPositions(tableData, columnData) {
   return positions;
 }
 
-if (typeof self !== "undefined") {
+if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope) {
   self.addEventListener("message", ({ data }) => {
     try {
       const positions = createGraphPositions(data.tables, data.columns);
