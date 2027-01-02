@@ -73,3 +73,54 @@ test("returns no more than five matches for each keyword", () => {
     ),
   );
 });
+
+test("applies descending community multipliers before ranking entities", () => {
+  const results = reciprocalRankFusion({
+    keywords: ["order"],
+    lexicalMatches: [
+      { keyword: "order", table_name: "BASELINE", node_name: "BASELINE" },
+      {
+        keyword: "order",
+        table_name: "TOP_COMMUNITY",
+        node_name: "TOP_COMMUNITY",
+        communities_id: 10,
+      },
+      {
+        keyword: "order",
+        table_name: "SECOND_COMMUNITY",
+        node_name: "SECOND_COMMUNITY",
+        communities_id: 20,
+      },
+      {
+        keyword: "order",
+        table_name: "THIRD_COMMUNITY",
+        node_name: "THIRD_COMMUNITY",
+        communities_id: 30,
+      },
+      {
+        keyword: "order",
+        table_name: "UNBOOSTED_COMMUNITY",
+        node_name: "UNBOOSTED_COMMUNITY",
+        communities_id: 40,
+      },
+    ],
+    embeddingMatches: [],
+    communityMatches: [
+      { id: 10 },
+      { id: 20 },
+      { id: 30 },
+      { id: 40 },
+    ],
+  });
+
+  assert.deepEqual(
+    results.map(({ table_name }) => table_name),
+    [
+      "TOP_COMMUNITY",
+      "SECOND_COMMUNITY",
+      "THIRD_COMMUNITY",
+      "BASELINE",
+      "UNBOOSTED_COMMUNITY",
+    ],
+  );
+});

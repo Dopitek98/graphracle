@@ -7,11 +7,19 @@ export function reciprocalRankFusion({
   keywords,
   lexicalMatches,
   embeddingMatches,
+  communityMatches = [],
 }) {
   const fusedMatches = [];
+  const communityMultipliers = new Map(
+    communityMatches.slice(0, 3).map(({ id }, index) => [
+      id,
+      [1.5, 1.3, 1.2][index],
+    ]),
+  );
 
   for (const keyword of keywords) {
     const scoresByNode = new Map();
+    const communityByNode = new Map();
 
     for (const [matches, weight] of [
       [lexicalMatches, LEXICAL_WEIGHT],
@@ -29,6 +37,9 @@ export function reciprocalRankFusion({
         }
         seenNodes.add(key);
 
+        if (match.communities_id !== null && match.communities_id !== undefined) {
+          communityByNode.set(key, match.communities_id);
+        }
         const score = weight / (RRF_CONSTANT + index + 1);
         scoresByNode.set(key, (scoresByNode.get(key) ?? 0) + score);
       });
@@ -37,7 +48,14 @@ export function reciprocalRankFusion({
     const rankedMatches = [...scoresByNode.entries()]
       .map(([key, score]) => {
         const [table_name, node_name] = JSON.parse(key);
-        return { keyword, table_name, node_name, score };
+        const communityMultiplier =
+          communityMultipliers.get(communityByNode.get(key)) ?? 1;
+        return {
+          keyword,
+          table_name,
+          node_name,
+          score: score * communityMultiplier,
+        };
       })
       .sort(
         (left, right) =>

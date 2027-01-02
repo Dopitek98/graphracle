@@ -198,6 +198,16 @@
         font-weight: 550;
       }
 
+      #graph-select, #community-select {
+        max-width: 145px;
+        padding: 4px 22px 4px 7px;
+        border: 1px solid var(--line-strong);
+        border-radius: 6px;
+        color: var(--text);
+        background: var(--panel-raised);
+        font-size: 10px;
+      }
+
       .load-button {
         display: flex;
         width: 100%;
@@ -304,6 +314,12 @@
         height: 2px;
         border-radius: 0;
         background: #d98b8b;
+      }
+
+      .filter-mark.related {
+        height: 2px;
+        border-radius: 0;
+        background: var(--cyan);
       }
 
       .filter-count {
@@ -1035,7 +1051,10 @@
             </div>
             <div class="connection-meta">
               <div class="meta-row"><span>Schema</span><span id="schema-name">—</span></div>
-              <div class="meta-row"><span>Graph</span><span id="graph-name">—</span></div>
+              <label class="meta-row" for="graph-select">
+                <span>Graph</span>
+                <select id="graph-select" aria-label="Select graph"></select>
+              </label>
             </div>
           </div>
           <button class="load-button" id="load-button" type="button">
@@ -1048,49 +1067,11 @@
 
         <section class="side-section" aria-labelledby="display-heading">
           <h2 class="section-label" id="display-heading">Display</h2>
-          <div class="filter-list">
-            <label class="filter-option">
-              <input type="checkbox" data-filter="tables" checked />
-              <span class="filter-mark table"></span>
-              <span>Tables</span>
-              <span class="filter-count" id="table-filter-count">0</span>
-            </label>
-            <label class="filter-option">
-              <input type="checkbox" data-filter="columns" checked />
-              <span class="filter-mark column"></span>
-              <span>Columns</span>
-              <span class="filter-count" id="column-filter-count">0</span>
-            </label>
-            <label class="filter-option">
-              <input type="checkbox" data-filter="columnEdges" checked />
-              <span class="filter-mark column-edge"></span>
-              <span>Column links</span>
-            </label>
-            <label class="filter-option">
-              <input type="checkbox" data-filter="foreignKeys" checked />
-              <span class="filter-mark fk"></span>
-              <span>Foreign keys</span>
-              <span class="filter-count" id="fk-filter-count">0</span>
-            </label>
-            <label class="filter-option">
-              <input type="checkbox" data-filter="certainIndirectMatches" checked />
-              <span class="filter-mark certain-indirect"></span>
-              <span>Certain indirect match</span>
-              <span class="filter-count" id="certain-indirect-filter-count">0</span>
-            </label>
-            <label class="filter-option">
-              <input type="checkbox" data-filter="averageIndirectMatches" checked />
-              <span class="filter-mark average-indirect"></span>
-              <span>Average indirect match</span>
-              <span class="filter-count" id="average-indirect-filter-count">0</span>
-            </label>
-            <label class="filter-option">
-              <input type="checkbox" data-filter="weakIndirectMatches" checked />
-              <span class="filter-mark weak-indirect"></span>
-              <span>Weak indirect match</span>
-              <span class="filter-count" id="weak-indirect-filter-count">0</span>
-            </label>
-          </div>
+          <label for="community-select" hidden>
+            <span class="visually-hidden">Filter by community</span>
+            <select id="community-select"></select>
+          </label>
+          <div class="filter-list" id="filter-list"></div>
         </section>
 
         <div class="sidebar-note">
@@ -1120,7 +1101,7 @@
             <div>
               <p class="eyebrow">Graph explorer <span aria-hidden="true">/</span> <span id="heading-schema">HR</span></p>
               <h1 id="page-title">HR Data Graph</h1>
-              <p class="page-subtitle">Explore tables, columns, and foreign-key relationships.</p>
+              <p class="page-subtitle" id="page-subtitle">Explore tables, columns, and foreign-key relationships.</p>
             </div>
             <label class="search">
               <span class="visually-hidden">Search tables and columns</span>
@@ -1169,7 +1150,7 @@
                   <path d="m14 10-4 4m0-4 4 4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
                 </svg>
               </div>
-              <div><div class="metric-label">FK column pairs</div><div class="metric-value" id="metric-fks">—</div></div>
+              <div><div class="metric-label" id="metric-fourth-label">FK column pairs</div><div class="metric-value" id="metric-fourth">—</div></div>
             </article>
           </div>
 
@@ -1239,6 +1220,58 @@
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
     <script type="module">
+      import { EDGE_TYPES, GRAPH_NAMES, NODE_TYPES } from "/visual/graphEnums.js";
+      import { communityColor, updateCommunityFilter } from "/visual/communityDisplay.js";
+
+      const filterDefinitions = [
+        { type: NODE_TYPES.TABLE, label: "Tables", marker: "table" },
+        { type: NODE_TYPES.COLUMN, label: "Columns", marker: "column" },
+        { type: EDGE_TYPES.COLUMN, label: "Column links", marker: "column-edge" },
+        { type: EDGE_TYPES.FOREIGN_KEY, label: "Foreign keys", marker: "fk" },
+        {
+          type: EDGE_TYPES.CERTAIN_INDIRECT_MATCH,
+          label: "Certain indirect match",
+          marker: "certain-indirect",
+        },
+        {
+          type: EDGE_TYPES.AVERAGE_INDIRECT_MATCH,
+          label: "Average indirect match",
+          marker: "average-indirect",
+        },
+        {
+          type: EDGE_TYPES.WEAK_INDIRECT_MATCH,
+          label: "Weak indirect match",
+          marker: "weak-indirect",
+        },
+        { type: EDGE_TYPES.RELATED, label: "Related tables", marker: "related" },
+      ];
+      const filterList = document.querySelector("#filter-list");
+      const graphSelect = document.querySelector("#graph-select");
+      const communitySelect = document.querySelector("#community-select");
+      const filterCounts = new Map();
+      for (const definition of filterDefinitions) {
+        const option = document.createElement("label");
+        option.className = "filter-option";
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.dataset.filter = definition.type;
+        input.checked = true;
+        const marker = document.createElement("span");
+        marker.className = `filter-mark ${definition.marker}`;
+        const label = document.createElement("span");
+        label.textContent = definition.label;
+        const count = document.createElement("span");
+        count.className = "filter-count";
+        option.append(input, marker, label, count);
+        filterList.append(option);
+        filterCounts.set(definition.type, count);
+      }
+      for (const [name, graph] of Object.entries(GRAPH_NAMES)) {
+        const option = document.createElement("option");
+        option.value = graph;
+        option.textContent = `${name[0]}${name.slice(1).toLowerCase()} graph`;
+        graphSelect.append(option);
+      }
       const filterInputs = [...document.querySelectorAll("[data-filter]")];
       const graphMain = document.querySelector("#graph-main");
       const toast = document.querySelector("#toast");
@@ -1283,10 +1316,11 @@
 
       function prepareGraphInWorker(model) {
         const id = ++workerRequestId;
-        const tables = model.tables.map(({ identity, schema, name }) => [
+        const tables = model.tables.map(({ identity, schema, name, community }) => [
           identity,
           schema,
           name,
+          community,
         ]);
         const columns = model.columns.map(({ tableIdentity, schema, table }) => [
           tableIdentity,
@@ -1311,11 +1345,13 @@
           elements.push({
             data: {
               id: table.identity,
-              kind: "Table",
+              kind: NODE_TYPES.TABLE,
               name: table.name,
               schema: table.schema,
               description: table.description || "",
-              searchText: `${table.schema} ${table.name} ${table.description || ""}`.toLowerCase(),
+              community: table.community,
+              communityColor: communityColor(table.community),
+              searchText: `${table.schema} ${table.name} ${table.description || ""} ${table.community || ""}`.toLowerCase(),
             },
             position: { x: positions[positionIndex++], y: positions[positionIndex++] },
           });
@@ -1324,7 +1360,7 @@
           elements.push({
             data: {
               id: column.identity,
-              kind: "Column",
+              kind: NODE_TYPES.COLUMN,
               name: column.name,
               table: column.table,
               schema: column.schema,
@@ -1398,7 +1434,7 @@
               },
             },
             {
-              selector: 'node[kind = "Table"]',
+              selector: `node[kind = "${NODE_TYPES.TABLE}"]`,
               style: {
                 shape: "round-rectangle",
                 width: 126,
@@ -1411,7 +1447,11 @@
               },
             },
             {
-              selector: 'node[kind = "Column"]',
+              selector: "node[?communityColor]",
+              style: { "border-color": "data(communityColor)", "border-width": 3 },
+            },
+            {
+              selector: `node[kind = "${NODE_TYPES.COLUMN}"]`,
               style: {
                 shape: "ellipse",
                 width: 84,
@@ -1433,7 +1473,7 @@
               },
             },
             {
-              selector: 'edge[type = "column"]',
+              selector: `edge[type = "${EDGE_TYPES.COLUMN}"]`,
               style: {
                 "line-color": "#536677",
                 "line-style": "dashed",
@@ -1442,7 +1482,7 @@
               },
             },
             {
-              selector: 'edge[type = "foreign_key"]',
+              selector: `edge[type = "${EDGE_TYPES.FOREIGN_KEY}"]`,
               style: {
                 width: 1.8,
                 "line-color": "#b18ce8",
@@ -1453,7 +1493,7 @@
               },
             },
             {
-              selector: 'edge[type = "certain_indirect_match"]',
+              selector: `edge[type = "${EDGE_TYPES.CERTAIN_INDIRECT_MATCH}"]`,
               style: {
                 width: 1.8,
                 "line-color": "#64c7aa",
@@ -1465,7 +1505,7 @@
               },
             },
             {
-              selector: 'edge[type = "average_indirect_match"]',
+              selector: `edge[type = "${EDGE_TYPES.AVERAGE_INDIRECT_MATCH}"]`,
               style: {
                 width: 1.8,
                 "line-color": "#e8b66c",
@@ -1477,7 +1517,7 @@
               },
             },
             {
-              selector: 'edge[type = "weak_indirect_match"]',
+              selector: `edge[type = "${EDGE_TYPES.WEAK_INDIRECT_MATCH}"]`,
               style: {
                 width: 1.8,
                 "line-color": "#d98b8b",
@@ -1486,6 +1526,17 @@
                 "target-arrow-shape": "triangle",
                 "arrow-scale": 0.9,
                 opacity: 0.9,
+              },
+            },
+            {
+              selector: `edge[type = "${EDGE_TYPES.RELATED}"]`,
+              style: {
+                width: 2.4,
+                "line-color": "#66d9ef",
+                "target-arrow-color": "#66d9ef",
+                "target-arrow-shape": "triangle",
+                "arrow-scale": 1,
+                opacity: 0.95,
               },
             },
             {
@@ -1525,21 +1576,28 @@
         document.querySelector("#metric-tables").textContent = model.tables.length;
         document.querySelector("#metric-columns").textContent = model.columns.length;
         document.querySelector("#metric-edges").textContent = model.edges.length;
-        document.querySelector("#metric-fks").textContent =
-          model.edges.filter((edge) => edge.type === "foreign_key").length / 2;
-        document.querySelector("#table-filter-count").textContent = model.tables.length;
-        document.querySelector("#column-filter-count").textContent = model.columns.length;
-        document.querySelector("#fk-filter-count").textContent =
-          model.edges.filter((edge) => edge.type === "foreign_key").length;
-        document.querySelector("#certain-indirect-filter-count").textContent =
-          model.edges.filter((edge) => edge.type === "certain_indirect_match").length / 2;
-        document.querySelector("#average-indirect-filter-count").textContent =
-          model.edges.filter((edge) => edge.type === "average_indirect_match").length / 2;
-        document.querySelector("#weak-indirect-filter-count").textContent =
-          model.edges.filter((edge) => edge.type === "weak_indirect_match").length / 2;
+        const edgeCount = (type) =>
+          model.edges.filter((edge) => edge.type === type).length;
+        filterCounts.get(NODE_TYPES.TABLE).textContent = model.tables.length;
+        filterCounts.get(NODE_TYPES.COLUMN).textContent = model.columns.length;
+        for (const type of Object.values(EDGE_TYPES)) {
+          filterCounts.get(type).textContent = edgeCount(type);
+        }
+        const isCommunityGraph = model.graph === GRAPH_NAMES.COMMUNITY;
+        const communityCount = updateCommunityFilter(communitySelect, model.tables);
+        document.querySelector("#metric-fourth-label").textContent =
+          isCommunityGraph ? "Communities" : "FK column pairs";
+        document.querySelector("#metric-fourth").textContent = isCommunityGraph
+          ? communityCount
+          : edgeCount(EDGE_TYPES.FOREIGN_KEY) / 2;
         document.querySelector("#schema-name").textContent = model.schema;
         document.querySelector("#heading-schema").textContent = model.schema;
-        document.querySelector("#page-title").textContent = `${model.schema} Data Graph`;
+        document.querySelector("#page-title").textContent = isCommunityGraph
+          ? `${model.schema} Community Graph`
+          : `${model.schema} Data Graph`;
+        document.querySelector("#page-subtitle").textContent = isCommunityGraph
+          ? "Explore Leiden communities and their weighted table relationships."
+          : "Explore tables, columns, and foreign-key relationships.";
         applyFilters();
       }
 
@@ -1560,7 +1618,11 @@
 
       function setDetails({ kind, name, description, fields }) {
         const kindClass = kind.toLowerCase().replace(/[^a-z]+/g, "-");
-        const icon = kind === "Table" ? icons.table : kind === "Column" ? icons.column : icons.edge;
+        const icon = kind === NODE_TYPES.TABLE
+          ? icons.table
+          : kind === NODE_TYPES.COLUMN
+            ? icons.column
+            : icons.edge;
         document.querySelector("#selection-state").textContent = kind;
         document.querySelector("#details-content").innerHTML = `
           <div class="selection-icon ${kindClass}">${icon}</div>
@@ -1576,11 +1638,13 @@
         const neighborhood = node.closedNeighborhood();
         cy.elements().not(neighborhood).addClass("dimmed");
         const data = node.data();
-        const fields = [["Schema", data.schema]];
-        if (data.kind === "Column") fields.push(["Table", data.table]);
+        const fields = [["Schema", data.schema], ["Community", data.community]];
+        if (data.kind === NODE_TYPES.COLUMN) fields.push(["Table", data.table]);
         setDetails({
           kind: data.kind,
-          name: data.kind === "Column" ? `${data.table}.${data.name}` : data.name,
+          name: data.kind === NODE_TYPES.COLUMN
+            ? `${data.table}.${data.name}`
+            : data.name,
           description: data.description,
           fields,
         });
@@ -1595,11 +1659,13 @@
         const target = edge.target().data();
         setDetails({
           kind: {
-            foreign_key: "Foreign key",
-            certain_indirect_match: "Certain indirect match",
-            average_indirect_match: "Average indirect match",
-            weak_indirect_match: "Weak indirect match",
-          }[data.type] || "Column link",
+            [EDGE_TYPES.COLUMN]: "Column link",
+            [EDGE_TYPES.FOREIGN_KEY]: "Foreign key",
+            [EDGE_TYPES.CERTAIN_INDIRECT_MATCH]: "Certain indirect match",
+            [EDGE_TYPES.AVERAGE_INDIRECT_MATCH]: "Average indirect match",
+            [EDGE_TYPES.WEAK_INDIRECT_MATCH]: "Weak indirect match",
+            [EDGE_TYPES.RELATED]: "Related tables",
+          }[data.type] || "Relationship",
           name: `${source.table ? `${source.table}.` : ""}${source.name} → ${target.table ? `${target.table}.` : ""}${target.name}`,
           fields: [
             ["Schema", data.schema],
@@ -1629,29 +1695,22 @@
           filterInputs.map((input) => [input.dataset.filter, input.checked]),
         );
         const search = document.querySelector("#search-input").value.trim().toLowerCase();
+        const community = communitySelect.value;
 
         cy.batch(() => {
           const visibleNodeIds = new Set();
           cy.nodes().forEach((node) => {
             const data = node.data();
-            const typeEnabled = data.kind === "Table" ? enabled.tables : enabled.columns;
-            const visible = typeEnabled && (!search || data.searchText.includes(search));
+            const typeEnabled = enabled[data.kind];
+            const visible = typeEnabled && (!community || data.community === community) &&
+              (!search || data.searchText.includes(search));
             node.style("display", visible ? "element" : "none");
             if (visible) visibleNodeIds.add(data.id);
           });
 
           cy.edges().forEach((edge) => {
             const edgeType = edge.data("type");
-            const typeEnabled =
-              edgeType === "column"
-                ? enabled.columnEdges
-                : edgeType === "certain_indirect_match"
-                  ? enabled.certainIndirectMatches
-                  : edgeType === "average_indirect_match"
-                    ? enabled.averageIndirectMatches
-                    : edgeType === "weak_indirect_match"
-                      ? enabled.weakIndirectMatches
-                      : enabled.foreignKeys;
+            const typeEnabled = enabled[edgeType];
             const endpointsVisible =
               visibleNodeIds.has(edge.data("source")) &&
               visibleNodeIds.has(edge.data("target"));
@@ -1660,14 +1719,18 @@
         });
       }
 
-      async function loadGraph() {
+      async function loadGraph(selectedGraph) {
         loadButton.disabled = true;
+        graphSelect.disabled = true;
         loadButton.textContent = "Connecting…";
         const status = document.querySelector("#connection-status");
         status.lastChild.textContent = "Connecting";
         status.classList.remove("error");
         try {
-          const response = await fetch("/api/graph");
+          const graphQuery = selectedGraph
+            ? `?graph=${encodeURIComponent(selectedGraph)}`
+            : "";
+          const response = await fetch(`/api/graph${graphQuery}`);
           const result = await response.json();
           if (!response.ok) {
             throw new Error(result.error || `Could not load AGE graph (${response.status}).`);
@@ -1676,23 +1739,33 @@
             throw new Error("The AGE graph endpoint returned an invalid response.");
           }
           const positions = await prepareGraphInWorker(result.model);
-          graphModel = result.model;
+          graphModel = { ...result.model, graph: result.graph };
           renderGraph(graphModel, positions);
-          document.querySelector("#graph-name").textContent = result.graph;
+          graphSelect.value = result.graph;
           status.lastChild.textContent = "Connected";
-          showToast(`Loaded ${result.model.tables.length} tables and ${result.model.columns.length} columns from AGE.`);
+          showToast(
+            `Loaded ${result.model.tables.length} tables and ${result.model.edges.length} relationships from ${result.graph}.`,
+          );
         } catch (error) {
           status.lastChild.textContent = "Unavailable";
           status.classList.add("error");
           showToast(`${error.message} Ensure the Graphracle server and PostgreSQL AGE are running.`, true);
         } finally {
           loadButton.disabled = false;
+          graphSelect.disabled = false;
           loadButton.innerHTML = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 14v5h14v-5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>Refresh graph`;
         }
       }
 
-      loadButton.addEventListener("click", loadGraph);
+      loadButton.addEventListener("click", () => loadGraph(graphSelect.value));
+      graphSelect.addEventListener("change", () => loadGraph(graphSelect.value));
       filterInputs.forEach((input) => input.addEventListener("change", applyFilters));
+      communitySelect.addEventListener("change", () => {
+        clearSelection();
+        applyFilters();
+        const visible = cy?.elements(":visible");
+        if (visible?.length) cy.fit(visible, 48);
+      });
       document.querySelector("#search-input").addEventListener("input", applyFilters);
       document.querySelector("#layout-button").addEventListener("click", () => {
         layoutGraph().catch((error) =>

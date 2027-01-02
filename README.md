@@ -22,6 +22,14 @@ Invoke-RestMethod http://127.0.0.1:11434/api/tags
 
 Set `OLLAMA_BASE_URL=http://127.0.0.1:11434` in the environment used to run the
 application if `localhost` does not resolve to the IPv4 listener.
+Community descriptions and their keywords use the GitHub Copilot model
+configured by `COPILOT_MODEL`. Description embeddings use
+`OLLAMA_EMBEDDING_MODEL` (default `qwen3-embedding:latest`).
+NL2SQL retrieval ranks the five closest community descriptions by cosine
+similarity and separately ranks communities by matching query words to their
+schema keywords. Entities from the three closest description matches receive
+the strongest retrieval boosts. Both ordered community result lists are saved
+with each search in `public.searches`.
 
 The init script runs only when PostgreSQL initializes an empty data volume. To
 apply it to an existing database, run the statements from `init.sql` manually.
@@ -61,6 +69,45 @@ docker compose -f docker-compose.oracle.yml exec -T oracle-xe bash /container-en
 The installer replaces the `HR`, `CO`, and `SH` schemas, including their data.
 After it prints `Oracle sample schemas installed.`, refresh the connection in
 DBeaver.
+
+## Community graph from PostgreSQL AGE
+
+From the project directory, with PostgreSQL AGE running and the source graph already imported:
+
+```powershell
+npm run community
+npm run visualize:community
+```
+
+Open `http://127.0.0.1:3000` for color-coded community layouts, a community
+filter, and each table’s membership in the selection details. The command
+rebuilds `community_graph`, setting the `community` property on every `Table`
+node to `community_1`, `community_2`, etc., without changing the source graph. The source defaults to
+`oracle_graph` and can be set with `DB_POSTGRES_GRAPH_NAME` in `src/.env`.
+
+Leiden uses the stored relationship `value` as an edge weight (`weight`, then
+relationship-type defaults, if missing). It projects imported column links
+between tables, counts mirrored column relationships once for clustering,
+and treats table connections as undirected. An isolated table gets its own
+community. The number of communities is data-driven: lower the resolution
+for coarser groups, or raise it for finer groups. The default is `1` and can
+be overridden via `COMMUNITY_RESOLUTION` or `--resolution`:
+
+```powershell
+npm run community -- --resolution=0.5
+```
+
+After creating the community graph, run `node src/index.js` to apply the
+assignments and refresh `public.communities` descriptions, embeddings, and
+keywords, along with each matching `public.terms.communities_id`.
+
+For the file viewer, export the rebuilt graph and load it using **Load result
+JSON** at `http://127.0.0.1:3000/visual/indexFromFile.html` with the explorer
+server running:
+
+```powershell
+npm run community -- --output=results\community.json
+```
 
 ## Synthetic schema for Leiden
 

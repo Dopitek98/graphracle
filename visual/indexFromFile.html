@@ -192,6 +192,16 @@
         font-weight: 550;
       }
 
+      #community-select {
+        max-width: 145px;
+        padding: 4px 22px 4px 7px;
+        border: 1px solid var(--line-strong);
+        border-radius: 6px;
+        color: var(--text);
+        background: var(--panel-raised);
+        font-size: 10px;
+      }
+
       .load-button {
         display: flex;
         width: 100%;
@@ -1046,7 +1056,7 @@
           <h2 class="section-label" id="source-heading">Data source</h2>
           <div class="connection-card">
             <div class="connection-heading">
-              <strong>Oracle result export</strong>
+              <strong>Graph export</strong>
               <span class="status-pill"
                 ><span class="status-dot"></span>Ready</span
               >
@@ -1082,6 +1092,10 @@
 
         <section class="side-section" aria-labelledby="display-heading">
           <h2 class="section-label" id="display-heading">Display</h2>
+          <label for="community-select" hidden>
+            <span class="visually-hidden">Filter by community</span>
+            <select id="community-select"></select>
+          </label>
           <div class="filter-list">
             <label class="filter-option">
               <input type="checkbox" data-filter="tables" checked />
@@ -1124,13 +1138,19 @@
               <span>Weak indirect match</span>
               <span class="filter-count" id="weak-indirect-filter-count">0</span>
             </label>
+            <label class="filter-option" id="related-filter" style="display: none">
+              <input type="checkbox" data-filter="related" checked />
+              <span class="filter-mark fk" aria-hidden="true"></span>
+              <span>Related tables</span>
+              <span class="filter-count" id="related-filter-count">0</span>
+            </label>
           </div>
         </section>
 
         <div class="sidebar-note">
           <strong>Local visualization</strong><br />
-          The page reads an Oracle result export; it does not connect directly
-          to PostgreSQL.
+          Load an Oracle result or a Leiden community graph export. This page
+          does not connect directly to PostgreSQL.
         </div>
       </aside>
 
@@ -1170,7 +1190,7 @@
                 <span id="heading-schema">HR</span>
               </p>
               <h1 id="page-title">HR Data Graph</h1>
-              <p class="page-subtitle">
+              <p class="page-subtitle" id="page-subtitle">
                 Explore tables, columns, and foreign-key relationships.
               </p>
             </div>
@@ -1307,7 +1327,7 @@
                 </svg>
               </div>
               <div>
-                <div class="metric-label">FK column pairs</div>
+                <div class="metric-label" id="metric-fks-label">FK column pairs</div>
                 <div class="metric-value" id="metric-fks">—</div>
               </div>
             </article>
@@ -1494,7 +1514,10 @@
 
     <script type="module">
       import { buildGraphModel } from "../src/graphImport.js";
+      import { communityColor, updateCommunityFilter } from "./communityDisplay.js";
+      import { createGraphPositions } from "./graphWorker.js";
 
+      const communitySelect = document.querySelector("#community-select");
       const resultsDirectoryUrl = new URL("../results/", import.meta.url);
       const filterInputs = [...document.querySelectorAll("[data-filter]")];
       const fileInput = document.querySelector("#file-input");
@@ -1523,9 +1546,12 @@
 
       function resultRowsToModel(results) {
         if (!Array.isArray(results)) {
-          throw new Error(
-            "The selected file must contain an Oracle result JSON array.",
-          );
+          const model = results?.model;
+          if (results?.graph === "community_graph" && Array.isArray(model?.tables) &&
+              Array.isArray(model.columns) && Array.isArray(model.edges)) {
+            return { ...model, graph: results.graph };
+          }
+          throw new Error("Select an Oracle result JSON array or a community graph export.");
         }
         return buildGraphModel(
           results.map(({ id, result }) => ({ id, result })),
@@ -1581,6 +1607,8 @@
               name: table.name,
               schema: table.schema,
               description: table.description || "",
+              community: table.community,
+              communityColor: communityColor(table.community),
             },
           })),
           ...model.columns.map((column) => ({
@@ -1615,6 +1643,17 @@
 
       function layoutGraph(animate = true) {
         if (!cy || cy.elements().length === 0) return;
+        if (currentModel?.graph === "community_graph") {
+          const positions = createGraphPositions(currentModel.tables.map((table) => [
+            table.identity, table.schema, table.name, table.community,
+          ]), []);
+          cy.nodes().positions((_node, index) => ({
+            x: positions[index * 2],
+            y: positions[index * 2 + 1],
+          }));
+          cy.fit(undefined, 48);
+          return;
+        }
         cy.layout({
           name: "cose",
           animate,
@@ -1637,7 +1676,7 @@
         cy = window.cytoscape({
           container: document.querySelector("#cy"),
           elements,
-          minZoom: 0.15,
+          minZoom: model.graph === "community_graph" ? 0.02 : 0.15,
           maxZoom: 2.5,
           selectionType: "single",
           style: [
@@ -1670,6 +1709,10 @@
                 "font-weight": 700,
                 color: "#d8f8fc",
               },
+            },
+            {
+              selector: "node[?communityColor]",
+              style: { "border-color": "data(communityColor)", "border-width": 3 },
             },
             {
               selector: 'node[kind = "Column"]',
@@ -1750,6 +1793,15 @@
               },
             },
             {
+              selector: 'edge[type = "related"]',
+              style: {
+                width: 2.4,
+                "line-color": "#66d9ef",
+                "target-arrow-color": "#66d9ef",
+                "target-arrow-shape": "triangle",
+              },
+            },
+            {
               selector: "node:selected",
               style: {
                 "border-width": 3,
@@ -1789,8 +1841,16 @@
           model.columns.length;
         document.querySelector("#metric-edges").textContent =
           model.edges.length;
-        document.querySelector("#metric-fks").textContent =
-          model.edges.filter((edge) => edge.type === "foreign_key").length / 2;
+        const isCommunityGraph = model.graph === "community_graph";
+        const communityCount = updateCommunityFilter(communitySelect, model.tables);
+        document.querySelector("#metric-fks-label").textContent =
+          isCommunityGraph ? "Communities" : "FK column pairs";
+        document.querySelector("#metric-fks").textContent = isCommunityGraph
+          ? communityCount
+          : model.edges.filter((edge) => edge.type === "foreign_key").length / 2;
+        document.querySelector("#related-filter").style.display = isCommunityGraph ? "" : "none";
+        document.querySelector("#related-filter-count").textContent =
+          model.edges.filter((edge) => edge.type === "related").length;
         document.querySelector("#table-filter-count").textContent =
           model.tables.length;
         document.querySelector("#column-filter-count").textContent =
@@ -1806,7 +1866,10 @@
         document.querySelector("#schema-name").textContent = model.schema;
         document.querySelector("#heading-schema").textContent = model.schema;
         document.querySelector("#page-title").textContent =
-          `${model.schema} Data Graph`;
+          `${model.schema} ${isCommunityGraph ? "Community" : "Data"} Graph`;
+        document.querySelector("#page-subtitle").textContent = isCommunityGraph
+          ? "Explore Leiden communities and their weighted table relationships."
+          : "Explore tables, columns, and foreign-key relationships.";
         currentModel = model;
         applyFilters();
         layoutGraph(false);
@@ -1854,7 +1917,7 @@
         const neighborhood = node.closedNeighborhood();
         cy.elements().not(neighborhood).addClass("dimmed");
         const data = node.data();
-        const fields = [["Schema", data.schema]];
+        const fields = [["Schema", data.schema], ["Community", data.community]];
         if (data.kind === "Column") fields.push(["Table", data.table]);
         setDetails({
           kind: data.kind,
@@ -1879,6 +1942,7 @@
               certain_indirect_match: "Certain indirect match",
               average_indirect_match: "Average indirect match",
               weak_indirect_match: "Weak indirect match",
+              related: "Related tables",
             }[data.type] || "Column link",
           name: `${source.table ? `${source.table}.` : ""}${source.name} → ${target.table ? `${target.table}.` : ""}${target.name}`,
           fields: [
@@ -1912,29 +1976,29 @@
           .querySelector("#search-input")
           .value.trim()
           .toLowerCase();
+        const community = communitySelect.value;
 
         cy.nodes().forEach((node) => {
           const data = node.data();
           const typeEnabled =
             data.kind === "Table" ? enabled.tables : enabled.columns;
           const text =
-            `${data.schema} ${data.table || ""} ${data.name} ${data.description || ""}`.toLowerCase();
-          const visible = typeEnabled && (!search || text.includes(search));
+            `${data.schema} ${data.table || ""} ${data.name} ${data.description || ""} ${data.community || ""}`.toLowerCase();
+          const visible = typeEnabled && (!community || data.community === community) &&
+            (!search || text.includes(search));
           node.style("display", visible ? "element" : "none");
         });
 
         cy.edges().forEach((edge) => {
           const edgeType = edge.data("type");
-          const typeEnabled =
-            edgeType === "column"
-              ? enabled.columnEdges
-              : edgeType === "certain_indirect_match"
-                ? enabled.certainIndirectMatches
-                : edgeType === "average_indirect_match"
-                  ? enabled.averageIndirectMatches
-                  : edgeType === "weak_indirect_match"
-                    ? enabled.weakIndirectMatches
-                    : enabled.foreignKeys;
+          const typeEnabled = {
+            related: enabled.related,
+            column: enabled.columnEdges,
+            certain_indirect_match: enabled.certainIndirectMatches,
+            average_indirect_match: enabled.averageIndirectMatches,
+            weak_indirect_match: enabled.weakIndirectMatches,
+            foreign_key: enabled.foreignKeys,
+          }[edgeType];
           const endpointsVisible =
             edge.source().style("display") !== "none" &&
             edge.target().style("display") !== "none";
@@ -1977,6 +2041,12 @@
       filterInputs.forEach((input) =>
         input.addEventListener("change", applyFilters),
       );
+      communitySelect.addEventListener("change", () => {
+        clearSelection();
+        applyFilters();
+        const visible = cy?.elements(":visible");
+        if (visible?.length) cy.fit(visible, 48);
+      });
       document
         .querySelector("#search-input")
         .addEventListener("input", applyFilters);
@@ -2021,22 +2091,19 @@
 
       try {
         const listingResponse = await fetch(resultsDirectoryUrl);
-        if (!listingResponse.ok) {
-          throw new Error(
-            `Could not list result files (${listingResponse.status}).`,
+        if (listingResponse.ok) {
+          const { url: latestResultUrl, fileName } = findLatestResultFile(
+            await listingResponse.text(),
+            new URL(listingResponse.url),
           );
+          const resultResponse = await fetch(latestResultUrl);
+          if (!resultResponse.ok) {
+            throw new Error(`Could not load ${fileName} (${resultResponse.status}).`);
+          }
+          await loadResults(await resultResponse.json(), fileName);
+        } else if (listingResponse.status !== 404) {
+          throw new Error(`Could not list result files (${listingResponse.status}).`);
         }
-        const { url: latestResultUrl, fileName } = findLatestResultFile(
-          await listingResponse.text(),
-          new URL(listingResponse.url),
-        );
-        const resultResponse = await fetch(latestResultUrl);
-        if (!resultResponse.ok) {
-          throw new Error(
-            `Could not load ${fileName} (${resultResponse.status}).`,
-          );
-        }
-        await loadResults(await resultResponse.json(), fileName);
       } catch (error) {
         showToast(
           `${error.message} Start a local HTTP server with directory listings enabled, or load a result JSON file.`,
