@@ -54,3 +54,32 @@ test("groups interleaved communities without reordering table coordinates", () =
   assert.ok(a1 < a2 && a2 < b1 && b1 < b2);
   assert.ok(b1 - a2 > a2 - a1);
 });
+
+test("keeps table columns together while arranging tables by community", () => {
+  const tables = [
+    ["a1", "HR", "A1", "community_1"],
+    ["b1", "HR", "B1", "community_2"],
+    ["a2", "HR", "A2", "community_1"],
+    ["b2", "HR", "B2", "community_2"],
+  ];
+  const columns = tables.flatMap(([identity, schema, name]) => [
+    [identity, schema, name],
+    [identity, schema, name],
+  ]);
+  const positions = createGraphPositions(tables, columns);
+  const point = (nodeIndex) => [
+    positions[nodeIndex * 2],
+    positions[nodeIndex * 2 + 1],
+  ];
+  const distance = (left, right) =>
+    Math.hypot(left[0] - right[0], left[1] - right[1]);
+  const [a1, b1, a2, b2] = tables.map((_, index) => point(index));
+
+  assert.ok(distance(a1, a2) < distance(a2, b1));
+  assert.ok(distance(b1, b2) < distance(a2, b1));
+  columns.forEach((_, index) => {
+    const ownerIndex = Math.floor(index / 2);
+    const columnPosition = point(tables.length + index);
+    assert.ok(columnPosition[1] > point(ownerIndex)[1]);
+  });
+});

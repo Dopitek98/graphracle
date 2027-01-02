@@ -22,6 +22,9 @@ Invoke-RestMethod http://127.0.0.1:11434/api/tags
 
 Set `OLLAMA_BASE_URL=http://127.0.0.1:11434` in the environment used to run the
 application if `localhost` does not resolve to the IPv4 listener.
+Community descriptions and their keywords use the GitHub Copilot model
+configured by `COPILOT_MODEL`. Description embeddings use
+`OLLAMA_EMBEDDING_MODEL` (default `qwen3-embedding:latest`).
 
 The init script runs only when PostgreSQL initializes an empty data volume. To
 apply it to an existing database, run the statements from `init.sql` manually.
@@ -88,6 +91,10 @@ be overridden via `COMMUNITY_RESOLUTION` or `--resolution`:
 ```powershell
 npm run community -- --resolution=0.5
 ```
+
+After creating the community graph, run `node src/index.js` to apply the
+assignments and refresh `public.communities` descriptions, embeddings, and
+keywords, along with each matching `public.terms.communities_id`.
 
 For the file viewer, export the rebuilt graph and load it using **Load result
 JSON** at `http://127.0.0.1:3000/visual/indexFromFile.html` with the explorer

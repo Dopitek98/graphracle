@@ -13,6 +13,8 @@ import { firstStageImport } from "./import/firstStageImport.js";
 import { secondStageImport } from "./import/secondStageImport.js";
 import { thirdStageImport } from "./import/thirdStageImport.js";
 import { fourthStageImport } from "./import/fourthStageImport.js";
+import { applyCommunityAssignments } from "./import/createcommunities.js";
+import { createCommunitiesDescriptions } from "./import/createCommunitiesDescriptions.js";
 import { oracleTypeConversions } from "./converter/oraclePossibleConversions.js";
 
 let oracleInitialized = false;
@@ -44,6 +46,24 @@ try {
 
   await fourthStageImport();
   console.log("\n✅ Fourth stage import completed successfully");
+
+  const communityReport = await applyCommunityAssignments();
+  console.log(
+    `\n✅ Applied ${communityReport.communityCount} communities to ${communityReport.tableCount} tables and ${communityReport.columnCount} columns`,
+  );
+  if (
+    communityReport.unmatchedCommunityTables > 0 ||
+    communityReport.unmatchedSourceTables > 0
+  ) {
+    console.warn(
+      `⚠️ Community identity mismatches: ${communityReport.unmatchedCommunityTables} community tables not found in the app graph, ${communityReport.unmatchedSourceTables} app tables not found in the community graph`,
+    );
+  }
+
+  const communityDescriptionReport = await createCommunitiesDescriptions();
+  console.log(
+    `\n✅ Generated descriptions and embeddings for ${communityDescriptionReport.communityCount} communities; assigned ${communityDescriptionReport.termCount} terms`,
+  );
 
   console.log(oracleTypeConversions);
 } catch (error) {
