@@ -1,7 +1,11 @@
 import { executeTransaction } from "../config/postgresDatabase.js";
 
-export async function persistResults(results, usage) {
-  await executeTransaction(async (query) => {
+export async function persistResults(
+  results,
+  usage,
+  transaction = executeTransaction,
+) {
+  await transaction(async (query) => {
     const usageResult = await query(
       `INSERT INTO public.llm_usage (
          requests, premium_requests, input_tokens, output_tokens, cache_read_tokens, total_tokens
@@ -40,9 +44,9 @@ export async function persistResults(results, usage) {
       const searchResult = await query(
         `INSERT INTO public.searches (
            question, dijkstra_path, reason, sufficient, query_keywords, llm_call_id,
-           sql_query
+           sql_query, community_matches, schema_keyword_matches
          )
-         VALUES ($1, $2::jsonb, $3, $4, $5::text[], $6, $7)
+         VALUES ($1, $2::jsonb, $3, $4, $5::text[], $6, $7, $8::jsonb, $9::jsonb)
          RETURNING id`,
         [
           result.question,
@@ -52,6 +56,8 @@ export async function persistResults(results, usage) {
           result.keywords,
           usageId,
           result.sqlQuery,
+          JSON.stringify(result.communityMatches ?? []),
+          JSON.stringify(result.schemaKeywordMatches ?? []),
         ],
       );
       const searchId = searchResult.rows[0].id;

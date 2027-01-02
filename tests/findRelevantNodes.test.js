@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { generateKeywordCombinations } from "../src/retrieve/findRelevantNodes.js";
+import {
+  extractQueryWords,
+  generateKeywordCombinations,
+} from "../src/retrieve/findRelevantNodes.js";
+
+test("extracts unique searchable words from the original query", () => {
+  assert.deepEqual(
+    extractQueryWords("Which customer orders include customer_id 123?"),
+    ["customer", "orders", "include", "customer_id"],
+  );
+});
 
 test("generates each keyword permutation from two through three terms", () => {
   assert.deepEqual(

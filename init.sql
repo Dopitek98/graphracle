@@ -25,8 +25,14 @@ CREATE TABLE IF NOT EXISTS public.searches (
     sufficient BOOLEAN,
     query_keywords TEXT[],
     sql_query TEXT,
+    community_matches JSONB,
+    schema_keyword_matches JSONB,
     llm_call_id BIGINT REFERENCES public.llm_usage(id)
 );
+
+ALTER TABLE public.searches
+    ADD COLUMN IF NOT EXISTS community_matches JSONB,
+    ADD COLUMN IF NOT EXISTS schema_keyword_matches JSONB;
 
 ALTER SEQUENCE public.searches_idx OWNED BY public.searches.id;
 

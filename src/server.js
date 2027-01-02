@@ -30,6 +30,8 @@ const QuestionState = Annotation.Root({
   keywords: Annotation(),
   lexicalMatches: Annotation(),
   embeddingMatches: Annotation(),
+  communityMatches: Annotation(),
+  schemaKeywordMatches: Annotation(),
   fusedMatches: Annotation(),
   path: Annotation(),
   usedTables: Annotation(),
@@ -47,6 +49,7 @@ const retrievalPipeline = new StateGraph(QuestionState)
       keywords: state.keywords,
       lexicalMatches: state.lexicalMatches,
       embeddingMatches: state.embeddingMatches,
+      communityMatches: state.communityMatches,
     }),
   }))
   .addNode("sequentialDijkstra", async (state) => ({

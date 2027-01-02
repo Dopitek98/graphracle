@@ -25,6 +25,11 @@ application if `localhost` does not resolve to the IPv4 listener.
 Community descriptions and their keywords use the GitHub Copilot model
 configured by `COPILOT_MODEL`. Description embeddings use
 `OLLAMA_EMBEDDING_MODEL` (default `qwen3-embedding:latest`).
+NL2SQL retrieval ranks the five closest community descriptions by cosine
+similarity and separately ranks communities by matching query words to their
+schema keywords. Entities from the three closest description matches receive
+the strongest retrieval boosts. Both ordered community result lists are saved
+with each search in `public.searches`.
 
 The init script runs only when PostgreSQL initializes an empty data volume. To
 apply it to an existing database, run the statements from `init.sql` manually.

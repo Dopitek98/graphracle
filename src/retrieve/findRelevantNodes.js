@@ -5,6 +5,7 @@ import { createCopilotStructuredAgent } from "../llm/chatCopilot.js";
 
 const EMBEDDING_DIMENSIONS = 1024;
 const RESULTS_PER_KEYWORD = 5;
+const RESULTS_PER_COMMUNITY = 5;
 const MIN_LEXICAL_SCORE = 0.85;
 const STOP_WORDS = new Set([
   "a",
@@ -76,6 +77,16 @@ function normalizeKeywords(values) {
     }
   }
   return [...keywords];
+}
+
+export function extractQueryWords(question) {
+  return [
+    ...new Set(
+      normalizeKeywords(question.split(/\s+/)).flatMap((keyword) =>
+        keyword.split(/[\s-]+/),
+      ),
+    ),
+  ];
 }
 
 export function generateKeywordCombinations(keywords) {
@@ -185,8 +196,15 @@ export async function findRelevantNodes(question) {
     keepAlive: "10m",
     dimensions: EMBEDDING_DIMENSIONS,
   });
+  const questionEmbeddingPromise = embeddings.embedQuery(question);
 
-  const [lexicalResult, termsResult, keywordEmbeddings] = await Promise.all([
+  const [
+    lexicalResult,
+    termsResult,
+    communityResult,
+    schemaKeywordResult,
+    keywordEmbeddings,
+  ] = await Promise.all([
     executeQuery(
       `WITH candidates AS (
          SELECT
@@ -194,6 +212,7 @@ export async function findRelevantNodes(question) {
            query.is_combination,
            t.table_name,
            t.node_name,
+           t.communities_id,
            candidate.term AS matched_word,
            CASE
              WHEN lower(candidate.term) = lower(query.keyword) THEN 1.0
@@ -218,11 +237,17 @@ export async function findRelevantNodes(question) {
            is_combination,
            table_name,
            node_name,
+           communities_id,
            MAX(score) AS score,
            (array_agg(matched_word ORDER BY score DESC, matched_word))[1]
              AS matched_word
          FROM candidates
-           GROUP BY keyword, is_combination, table_name, node_name
+           GROUP BY
+             keyword,
+             is_combination,
+             table_name,
+             node_name,
+             communities_id
        ),
        ranked_nodes AS (
          SELECT
@@ -230,6 +255,7 @@ export async function findRelevantNodes(question) {
            is_combination,
            table_name,
            node_name,
+           communities_id,
            score,
            matched_word,
            row_number() OVER (
@@ -240,7 +266,7 @@ export async function findRelevantNodes(question) {
          WHERE (is_combination AND score > $4::real)
             OR (NOT is_combination AND score > 0)
        )
-       SELECT keyword, table_name, node_name, matched_word, score
+       SELECT keyword, table_name, node_name, communities_id, matched_word, score
        FROM ranked_nodes
        WHERE keyword_rank <= $3::int
        ORDER BY keyword, keyword_rank`,
@@ -250,6 +276,7 @@ export async function findRelevantNodes(question) {
       `SELECT
          t.table_name,
          t.node_name,
+         t.communities_id,
          t.embedding::text AS embedding,
          query.keyword,
          best_match.term AS matched_word
@@ -270,6 +297,52 @@ export async function findRelevantNodes(question) {
        ) AS best_match
        WHERE t.node_name <> t.table_name`,
       [keywords],
+    ),
+    questionEmbeddingPromise.then((embedding) => {
+      const vector = parseEmbedding(embedding, "user question");
+      return executeQuery(
+        `WITH all_communities AS (
+           SELECT * FROM public.communities c
+         )
+         SELECT
+           c.id,
+           c.community_name,
+           c.description,
+           1 - (c.embedded_description <=> $1::vector) AS score
+         FROM all_communities AS c
+         WHERE c.embedded_description IS NOT NULL
+         ORDER BY c.embedded_description <=> $1::vector, c.id
+         LIMIT $2::int`,
+        [JSON.stringify(vector), RESULTS_PER_COMMUNITY],
+      );
+    }),
+    executeQuery(
+      `WITH query_words AS (
+         SELECT DISTINCT word
+         FROM unnest($1::text[]) AS query(word)
+       ),
+       keyword_matches AS (
+         SELECT
+           c.id,
+           c.community_name,
+           count(DISTINCT query_words.word)::real AS score,
+           array_agg(DISTINCT query_words.word ORDER BY query_words.word)
+             AS matched_words
+         FROM public.communities AS c
+         CROSS JOIN LATERAL unnest(c.schema_keyword)
+           AS schema_keyword(keyword)
+         CROSS JOIN LATERAL regexp_split_to_table(
+           lower(schema_keyword.keyword),
+           '[^[:alnum:]_]+'
+         ) AS schema_word(word)
+         JOIN query_words ON query_words.word = schema_word.word
+         GROUP BY c.id, c.community_name
+       )
+       SELECT id, community_name, score, matched_words
+       FROM keyword_matches
+       ORDER BY score DESC, community_name, id
+       LIMIT $2::int`,
+      [extractQueryWords(question), RESULTS_PER_COMMUNITY],
     ),
     embeddings.embedDocuments(keywords),
   ]);
@@ -293,6 +366,7 @@ export async function findRelevantNodes(question) {
         keyword: row.keyword,
         table_name: row.table_name,
         node_name: row.node_name,
+        communities_id: row.communities_id,
         matched_word: row.matched_word,
         score: cosineSimilarity(queryVector, vector),
       }))
@@ -309,5 +383,7 @@ export async function findRelevantNodes(question) {
     keywords: searchKeywords,
     lexicalMatches: lexicalResult.rows,
     embeddingMatches,
+    communityMatches: communityResult.rows,
+    schemaKeywordMatches: schemaKeywordResult.rows,
   };
 }
